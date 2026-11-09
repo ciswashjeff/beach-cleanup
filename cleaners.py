@@ -1,4 +1,3 @@
-
 # Creates a new cleaner
 def createCleaner(startRow, startCol, visionRadius, maxCapacity):
 
@@ -18,10 +17,10 @@ def createCleaner(startRow, startCol, visionRadius, maxCapacity):
 
 
 # Checks if a cell can be walked on
-def isWalkable(row, col, beach):
+def isWalkable(row, col, beachGrid):
 
-    rows = len(beach)
-    cols = len(beach[0])
+    rows = len(beachGrid)
+    cols = len(beachGrid[0])
 
     # Check grid boundaries
     if row < 0 or row >= rows:
@@ -31,19 +30,19 @@ def isWalkable(row, col, beach):
         return False
 
     # Ocean cells cannot be entered
-    if beach[row][col] == 2:
+    if beachGrid[row][col] == 2:
         return False
 
     return True
 
 
 # Controls the overall movement and behavior of the cleaner
-def cleanerMovement(cleaner, beach, trash):
+def cleanerMovement(cleaner, beachGrid, trashGrid):
 
     # If cleaner is full, return to starting position
     if cleaner["trashCollected"] >= cleaner["maxCapacity"]:
 
-        returnToStart(cleaner, beach)
+        returnToStart(cleaner, beachGrid)
 
         # Unload trash upon reaching starting position
         if (cleaner["row"] == cleaner["startRow"] and
@@ -54,32 +53,32 @@ def cleanerMovement(cleaner, beach, trash):
         return
 
     # Check whether trash is within the cleaner's vision
-    visibleTrash = checkTrashVision(cleaner, beach, trash)
+    visibleTrash = checkTrashVision(cleaner, beachGrid, trashGrid)
 
     # If trash is visible, move toward the closest piece
     if visibleTrash:
 
         targetTrash = findClosestTrash(cleaner, visibleTrash)
 
-        moveTowardTrash(cleaner, targetTrash, beach)
+        moveTowardTrash(cleaner, targetTrash, beachGrid)
 
     # Otherwise, move randomly
     else:
 
-        moveRandomly(cleaner, beach)
+        moveRandomly(cleaner, beachGrid)
 
     # Pick up trash if the cleaner is standing on it
-    pickUpTrash(cleaner, trash)
+    pickUpTrash(cleaner, trashGrid)
 
 
 # Checks for trash within the cleaner's vision radius
 # Checks for trash within the cleaner's vision radius
-def checkTrashVision(cleaner, beach, trash):
+def checkTrashVision(cleaner, beachGrid, trashGrid):
 
     visibleTrash = []
 
-    rows = len(trash)
-    cols = len(trash[0])
+    rows = len(trashGrid)
+    cols = len(trashGrid[0])
 
     for row in range(rows):
         for col in range(cols):
@@ -92,7 +91,7 @@ def checkTrashVision(cleaner, beach, trash):
             if distance <= cleaner["visionRadius"]:
 
                 # Only detect trash on walkable terrain
-                if trash[row][col] > 0 and isWalkable(row, col, beach):
+                if trashGrid[row][col] > 0 and isWalkable(row, col, beachGrid):
 
                     visibleTrash.append((row, col))
 
@@ -121,7 +120,7 @@ def findClosestTrash(cleaner, visibleTrash):
 
 
 # Moves the cleaner toward the selected piece of trash
-def moveTowardTrash(cleaner, targetTrash, beach):
+def moveTowardTrash(cleaner, targetTrash, beachGrid):
 
     possibleMoves = []
 
@@ -143,7 +142,7 @@ def moveTowardTrash(cleaner, targetTrash, beach):
         row, col = move
 
         # Check whether the cell is walkable
-        if isWalkable(row, col, beach):
+        if isWalkable(row, col, beachGrid):
 
             newDistance = (
                 abs(row - targetTrash[0]) +
@@ -169,11 +168,11 @@ def moveTowardTrash(cleaner, targetTrash, beach):
         
     # If no move gets the cleaner closer, move randomly
     else:
-        moveRandomly(cleaner, beach)
+        moveRandomly(cleaner, beachGrid)
 
 
 # Moves the cleaner randomly when no trash is visible
-def moveRandomly(cleaner, beach):
+def moveRandomly(cleaner, beachGrid):
 
     possibleMoves = []
 
@@ -192,7 +191,7 @@ def moveRandomly(cleaner, beach):
         moveRow, moveCol = move
 
         # Check whether the cell is walkable
-        if isWalkable(moveRow, moveCol, beach):
+        if isWalkable(moveRow, moveCol, beachGrid):
 
             # Avoid immediately returning to previous position
             if move != cleaner["previousPosition"]:
@@ -206,7 +205,7 @@ def moveRandomly(cleaner, beach):
 
             moveRow, moveCol = move
 
-            if isWalkable(moveRow, moveCol, beach):
+            if isWalkable(moveRow, moveCol, beachGrid):
 
                 possibleMoves.append(move)
 
@@ -221,7 +220,7 @@ def moveRandomly(cleaner, beach):
 
 
 # Returns the cleaner to its starting position
-def returnToStart(cleaner, beach):
+def returnToStart(cleaner, beachGrid):
 
     currentPosition = (
         cleaner["row"],
@@ -256,7 +255,7 @@ def returnToStart(cleaner, beach):
 
         row, col = move
 
-        if isWalkable(row, col, beach):
+        if isWalkable(row, col, beachGrid):
 
             newDistance = (
                 abs(row - startPosition[0]) +
@@ -277,13 +276,13 @@ def returnToStart(cleaner, beach):
 
 
 # Picks up trash if the cleaner occupies a cell containing trash
-def pickUpTrash(cleaner, trash):
+def pickUpTrash(cleaner, trashGrid):
 
     row = cleaner["row"]
     col = cleaner["col"]
 
     # Check whether trash is in the current cell
-    if trash[row][col] > 0:
+    if trashGrid[row][col] > 0:
 
         # Calculate remaining carrying capacity
         remainingCapacity = (
@@ -292,12 +291,12 @@ def pickUpTrash(cleaner, trash):
 
         # Pick up as much trash as the cleaner can carry
         trashPickedUp = min(
-            trash[row][col],
+            trashGrid[row][col],
             remainingCapacity
         )
 
         # Remove collected trash from the trash grid
-        trash[row][col] -= trashPickedUp
+        trashGrid[row][col] -= trashPickedUp
 
         # Update cleaner's collected trash
         cleaner["trashCollected"] += trashPickedUp
