@@ -1,4 +1,4 @@
-# WORK IN PROGRESS - I'll get the specific values for the types down later
+# WORK IN PROGRESS - I'll get the specific values for the types down later, feel free to change these as wished
 
 
 import random
