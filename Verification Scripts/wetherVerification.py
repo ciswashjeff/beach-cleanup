@@ -13,7 +13,7 @@ Run:     python verify_weather_model.py
 import numpy as np
 import pandas as pd
 
-import combined_weather_markov as model
+from .. import combined_weather_markov as model
 
 results = []
 

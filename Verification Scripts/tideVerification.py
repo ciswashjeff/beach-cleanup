@@ -3,13 +3,13 @@ BASE_LEVEL = 1.1  # Baseline water level (feet)
 
 if __name__ == "__main__":
     # Run this file directly to see the tides affect the curved beach.
-    from initial_beach_grid import create_initial_grid
-    from tideMovement_updated import wind_surge
-    from tideMovement_updated import pressure_surge
-    from tideMovement_updated import water_level
-    from tideMovement_updated import create_elevation_grid
-    from tideMovement_updated import update_tides_grid
-    from tideMovement_updated import show_tide_demo
+    from ..initial_beach_grid import create_initial_grid
+    from ..tideMovement_updated import wind_surge
+    from ..tideMovement_updated import pressure_surge
+    from ..tideMovement_updated import water_level
+    from ..tideMovement_updated import create_elevation_grid
+    from ..tideMovement_updated import update_tides_grid
+    from ..tideMovement_updated import show_tide_demo
     
 
     terrain, trash, beaches = create_initial_grid(
