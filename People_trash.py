@@ -1,39 +1,34 @@
-
 import random
 
 # Each person is represented by [x, y]
 people = []
 
+#Create litter
+litter = []
+
+#Changed people from being represented as a list to a dictionary
+# to match cleaners
 def addPeople(numPeople, gridSize):
+
     for i in range(numPeople):
+
         x = random.randint(0, gridSize - 1)
         y = random.randint(0, gridSize - 1)
 
-        people.append([x, y])
+        person = {
+            "row": x,
+            "col": y,
+            "previousPosition": None
+        }
 
-
+        people.append(person)
+        
+        
 def getPos(person):
-    return person[0], person[1]
+    return person["row"], person["col"]
 
-#not needed, can just use the moveRandomly function
-'''
-def movePeople(gridSize):
-    for person in people:
-        x, y = getPos(person)
 
-        # Move between -1 and 1 cells in each direction
-        x += random.randint(-1, 1)
-        y += random.randint(-1, 1)
 
-        # Keep people inside the grid
-        #could change to have peole leave grid
-        x = max(0, min(x, gridSize - 1))
-        y = max(0, min(y, gridSize - 1))
-
-        person[0] = x
-        person[1] = y
-
-'''
 def litterProb():
     for person in people:
         x, y = getPos(person)
@@ -52,4 +47,73 @@ def litterProb():
 
         # Determine whether person drops litter
         if random.random() < probability:
-            litter.append([x, y])
+            litter.append({"row": x, "col": y})
+            
+
+def isWalkable(row, col, beachGrid):
+
+    rows = len(beachGrid)
+    cols = len(beachGrid[0])
+
+    # Check grid boundaries
+    if row < 0 or row >= rows:
+        return False
+
+    if col < 0 or col >= cols:
+        return False
+
+    # Ocean cells cannot be entered
+    if beachGrid[row][col] == 2:
+        return False
+
+    return True
+    
+    
+# Added from cleaners by RJ
+def moveRandomly(people, beachGrid):
+
+    possibleMoves = []
+
+    row = people["row"]
+    col = people["col"]
+
+    adjacentCells = [
+        (row - 1, col),
+        (row + 1, col),
+        (row, col - 1),
+        (row, col + 1)
+    ]
+
+    for move in adjacentCells:
+
+        moveRow, moveCol = move
+
+        # Check whether the cell is walkable
+        if isWalkable(moveRow, moveCol, beachGrid):
+
+            # Avoid immediately returning to previous position
+            if move != people["previousPosition"]:
+
+                possibleMoves.append(move)
+
+    # If all available moves are the previous position, allow it
+    if not possibleMoves:
+
+        for move in adjacentCells:
+
+            moveRow, moveCol = move
+
+            if isWalkable(moveRow, moveCol, beachGrid):
+
+                possibleMoves.append(move)
+
+    # Select a random available move
+    if possibleMoves:
+
+        chosenMove = random.choice(possibleMoves)
+
+        people["previousPosition"] = (row, col)
+
+        people["row"], people["col"] = chosenMove
+        
+        
