@@ -17,7 +17,7 @@ def createCleaner(startRow, startCol, visionRadius, maxCapacity):
 
 
 # Checks if a cell can be walked on
-def isWalkable(row, col, beachGrid):
+def isWalkable(row, col, terrainGrid):
 
     rows = len(beachGrid)
     cols = len(beachGrid[0])
@@ -37,7 +37,7 @@ def isWalkable(row, col, beachGrid):
 
 
 # Controls the overall movement and behavior of the cleaner
-def cleanerMovement(cleaner, beachGrid, trashGrid):
+def cleanerMovement(cleaner, terrainGrid, trashGrid):
 
     # If cleaner is full, return to starting position
     if cleaner["trashCollected"] >= cleaner["maxCapacity"]:
@@ -53,19 +53,19 @@ def cleanerMovement(cleaner, beachGrid, trashGrid):
         return
 
     # Check whether trash is within the cleaner's vision
-    visibleTrash = checkTrashVision(cleaner, beachGrid, trashGrid)
+    visibleTrash = checkTrashVision(cleaner, terrainGrid, trashGrid)
 
     # If trash is visible, move toward the closest piece
     if visibleTrash:
 
         targetTrash = findClosestTrash(cleaner, visibleTrash)
 
-        moveTowardTrash(cleaner, targetTrash, beachGrid)
+        moveTowardTrash(cleaner, targetTrash, terrainGrid)
 
     # Otherwise, move randomly
     else:
 
-        moveRandomly(cleaner, beachGrid)
+        moveRandomly(cleaner, terrainGrid)
 
     # Pick up trash if the cleaner is standing on it
     pickUpTrash(cleaner, trashGrid)
@@ -73,7 +73,7 @@ def cleanerMovement(cleaner, beachGrid, trashGrid):
 
 # Checks for trash within the cleaner's vision radius
 # Checks for trash within the cleaner's vision radius
-def checkTrashVision(cleaner, beachGrid, trashGrid):
+def checkTrashVision(cleaner, terrainGrid, trashGrid):
 
     visibleTrash = []
 
@@ -91,7 +91,7 @@ def checkTrashVision(cleaner, beachGrid, trashGrid):
             if distance <= cleaner["visionRadius"]:
 
                 # Only detect trash on walkable terrain
-                if trashGrid[row][col] > 0 and isWalkable(row, col, beachGrid):
+                if trashGrid[row][col] > 0 and isWalkable(row, col, terrainGrid):
 
                     visibleTrash.append((row, col))
 
@@ -120,7 +120,7 @@ def findClosestTrash(cleaner, visibleTrash):
 
 
 # Moves the cleaner toward the selected piece of trash
-def moveTowardTrash(cleaner, targetTrash, beachGrid):
+def moveTowardTrash(cleaner, targetTrash, terrainGrid):
 
     possibleMoves = []
 
@@ -142,7 +142,7 @@ def moveTowardTrash(cleaner, targetTrash, beachGrid):
         row, col = move
 
         # Check whether the cell is walkable
-        if isWalkable(row, col, beachGrid):
+        if isWalkable(row, col, terrainGrid):
 
             newDistance = (
                 abs(row - targetTrash[0]) +
@@ -168,11 +168,11 @@ def moveTowardTrash(cleaner, targetTrash, beachGrid):
         
     # If no move gets the cleaner closer, move randomly
     else:
-        moveRandomly(cleaner, beachGrid)
+        moveRandomly(cleaner, terrainGrid)
 
 
 # Moves the cleaner randomly when no trash is visible
-def moveRandomly(cleaner, beachGrid):
+def moveRandomly(cleaner, terrainGrid):
 
     possibleMoves = []
 
@@ -191,7 +191,7 @@ def moveRandomly(cleaner, beachGrid):
         moveRow, moveCol = move
 
         # Check whether the cell is walkable
-        if isWalkable(moveRow, moveCol, beachGrid):
+        if isWalkable(moveRow, moveCol, terrainGrid):
 
             # Avoid immediately returning to previous position
             if move != cleaner["previousPosition"]:
@@ -205,7 +205,7 @@ def moveRandomly(cleaner, beachGrid):
 
             moveRow, moveCol = move
 
-            if isWalkable(moveRow, moveCol, beachGrid):
+            if isWalkable(moveRow, moveCol, terrainGrid):
 
                 possibleMoves.append(move)
 
@@ -220,7 +220,7 @@ def moveRandomly(cleaner, beachGrid):
 
 
 # Returns the cleaner to its starting position
-def returnToStart(cleaner, beachGrid):
+def returnToStart(cleaner, terrainGrid):
 
     currentPosition = (
         cleaner["row"],
@@ -255,7 +255,7 @@ def returnToStart(cleaner, beachGrid):
 
         row, col = move
 
-        if isWalkable(row, col, beachGrid):
+        if isWalkable(row, col, terrainGrid):
 
             newDistance = (
                 abs(row - startPosition[0]) +
