@@ -7,9 +7,9 @@ import random
 from trashInfo2ndPass import TrashInfo, Plastic, Glass, Free, Buried
 
 # Six fixed trash groups for each starting condition.
-# Each tuple: (horizontal_fraction, material, depth, quantity).
+# Each tuple: (horizontalFraction, material, depth, quantity).
 # Fractional positions make layouts work at different grid widths.
-TRASH_GROUPS = [
+trashGroups = [
     (0.08, Plastic, Free, 3),
     (0.24, Glass, Free, 2),
     (0.41, Plastic, Free, 4),
@@ -19,8 +19,8 @@ TRASH_GROUPS = [
 ]
 
 
-def create_initial_grid(rows, cols, condition="shoreline", seed=42):
-    """Return (terrain_grid, trash_grid, beach_grid).
+def createInitialGrid(rows, cols, condition="shoreline", seed=42):
+    """Return (terrainGrid, trashGrid, beachGrid).
 
     rows, cols: size of the entire connected region, including 3 beaches.
     condition: 'shoreline', 'ocean', or 'inland'.
@@ -32,8 +32,8 @@ def create_initial_grid(rows, cols, condition="shoreline", seed=42):
         raise ValueError("condition must be 'shoreline', 'ocean', or 'inland'")
 
     # Band thicknesses scale with height of the grid.
-    wet_width = max(1, round(rows * 0.15))
-    dry_width = max(1, round(rows * 0.25))
+    wetWidth = max(1, round(rows * 0.15))
+    dryWidth = max(1, round(rows * 0.25))
     base = max(2, round(rows * 0.22))
     bend = max(1, round(rows * 0.15))
 
@@ -43,43 +43,43 @@ def create_initial_grid(rows, cols, condition="shoreline", seed=42):
     for c in range(cols):
         x = 2 * c / (cols - 1) - 1  # -1 on left, 0 center, +1 on right
         edge = base + round(bend * (1 - x * x))
-        edge = min(edge, rows - wet_width - dry_width - 1)
+        edge = min(edge, rows - wetWidth - dryWidth - 1)
         shoreline.append(edge)
 
-    terrain_grid = []
-    trash_grid = []
-    beach_grid = []
+    terrainGrid = []
+    trashGrid = []
+    beachGrid = []
 
     for r in range(rows):
-        terrain_row = []
-        trash_row = []
-        beach_row = []
+        terrainRow = []
+        trashRow = []
+        beachRow = []
 
         for c in range(cols):
             edge = shoreline[c]
             if r < edge:
                 terrain = "water"
-            elif r < edge + wet_width:
+            elif r < edge + wetWidth:
                 terrain = "wet_sand"
-            elif r < edge + wet_width + dry_width:
+            elif r < edge + wetWidth + dryWidth:
                 terrain = "dry_sand"
             else:
                 terrain = "dirt"
 
-            terrain_row.append(terrain)
-            trash_row.append([])  # A stack of individual trash dictionaries
-            beach_row.append(("left", "main", "right")[min(2, 3 * c // cols)])
+            terrainRow.append(terrain)
+            trashRow.append([])  # A stack of individual trash dictionaries
+            beachRow.append(("left", "main", "right")[min(2, 3 * c // cols)])
 
-        terrain_grid.append(terrain_row)
-        trash_grid.append(trash_row)
-        beach_grid.append(beach_row)
+        terrainGrid.append(terrainRow)
+        trashGrid.append(trashRow)
+        beachGrid.append(beachRow)
 
     # Each condition has predetermined locations, relative to the shoreline.
     # The seed keeps TrashInfo's random masses and volumes repeatable.
-    previous_state = random.getstate()
+    previousState = random.getstate()
     try:
         random.seed(seed)
-        for position, material, depth, quantity in TRASH_GROUPS:
+        for position, material, depth, quantity in trashGroups:
             c = round(position * (cols - 1))
             edge = shoreline[c]
 
@@ -88,18 +88,18 @@ def create_initial_grid(rows, cols, condition="shoreline", seed=42):
             elif condition == "shoreline":
                 r = edge  # First row of wet sand
             else:  # inland: first row of dirt
-                r = edge + wet_width + dry_width
+                r = edge + wetWidth + dryWidth
 
             for _ in range(quantity):
-                trash_grid[r][c].append(TrashInfo(material, depth))
+                trashGrid[r][c].append(TrashInfo(material, depth))
     finally:
-        random.setstate(previous_state)
+        random.setstate(previousState)
 
-    return terrain_grid, trash_grid, beach_grid
+    return terrainGrid, trashGrid, beachGrid
 
 
 if __name__ == "__main__":
-    terrain, trash, beaches = create_initial_grid(20, 36, condition="shoreline")
+    terrain, trash, beaches = createInitialGrid(20, 36, condition="shoreline")
     symbols = {"water": "~", "wet_sand": ".", "dry_sand": ":", "dirt": "#"}
     print("Terrain (water ~, wet sand ., dry sand :, dirt #):")
     for row in terrain:
