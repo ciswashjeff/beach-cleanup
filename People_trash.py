@@ -50,10 +50,10 @@ def litterProb():
             litter.append({"row": x, "col": y})
             
 
-def isWalkable(row, col, beachGrid):
+def isWalkable(row, col, terrainGrid):
 
-    rows = len(beachGrid)
-    cols = len(beachGrid[0])
+    rows = len(terrainGrid)
+    cols = len(terrainGrid[0])
 
     # Check grid boundaries
     if row < 0 or row >= rows:
@@ -63,14 +63,14 @@ def isWalkable(row, col, beachGrid):
         return False
 
     # Ocean cells cannot be entered
-    if beachGrid[row][col] == 2:
+    if terrainGrid[row][col] == 2:
         return False
 
     return True
     
     
 # Added from cleaners by RJ
-def moveRandomly(people, beachGrid):
+def moveRandomly(people, terrainGrid):
 
     possibleMoves = []
 
@@ -89,7 +89,7 @@ def moveRandomly(people, beachGrid):
         moveRow, moveCol = move
 
         # Check whether the cell is walkable
-        if isWalkable(moveRow, moveCol, beachGrid):
+        if isWalkable(moveRow, moveCol, terrainGrid):
 
             # Avoid immediately returning to previous position
             if move != people["previousPosition"]:
@@ -103,7 +103,7 @@ def moveRandomly(people, beachGrid):
 
             moveRow, moveCol = move
 
-            if isWalkable(moveRow, moveCol, beachGrid):
+            if isWalkable(moveRow, moveCol, terrainGrid):
 
                 possibleMoves.append(move)
 
