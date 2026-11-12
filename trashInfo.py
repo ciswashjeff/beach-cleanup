@@ -4,18 +4,16 @@
 import random
 
 # Material types
-Plastic = 0
-Glass = 1
+plastic = 0
+glass = 1
 
 # Depth states
-Free = 0
-Buried = 1
+free = 0
+buried = 1
 
-def TrashInfo(material, depth):
+def trashInfo(material, depth):
     
-    
-
-    if material == Plastic:
+    if material == plastic:
         vol = random.randrange(1,5)         # Temp/modifiable ranges, experimenting here
         mas = random.randrange(1,8)        # generating the range of weights/vol for trash type
         trashDict = {
@@ -28,7 +26,7 @@ def TrashInfo(material, depth):
             "density": (mas/vol) # The density of the material, calculated from M and V
         }
 
-    elif material == Glass:
+    elif material == glass:
         vol = random.randrange(1,5)         # Temp/modifiable ranges, experimenting here
         mas = random.randrange(2,10)        # generating the range of weights/vol for trash type
         trashDict = {
@@ -42,9 +40,9 @@ def TrashInfo(material, depth):
         }
 
     # Buried trash has half the movement chance (multiply the movement by movementChanceMult when checking to do so)
-    if depth == Buried:
+    if depth == buried:
         trashDict["movementChanceMult"] = 0.5
-    elif depth == Free:
+    elif depth == free:
         trashDict["movementChanceMult"] = 1
 
     # Movement chance is based on a probability out of 30 (modifiable if we want more/less movement)
