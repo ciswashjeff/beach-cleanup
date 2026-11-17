@@ -3,7 +3,7 @@ beach-cleanup
 
 Simulation of the litter cleanup of a hypothetical Virginia Beach
 
-##### Requirements (Requires Python > 3.6 – python -m pip install)
+##### Requirements (Requires Python > 3.6 â€“ python -m pip install)
 requests 
 numpy
 matplotlib
@@ -23,3 +23,4 @@ Optionally, all can be installed using the prodvided requirement_installer.bat.
 #### Validation
 
 #### Recommendations
+
