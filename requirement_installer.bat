@@ -4,16 +4,16 @@ title Beach Cleanup Installation
 ECHO Installing the Beach Cleanup Libraries...
 PAUSE
 
-pip install requests
+python -m pip install requests
 ECHO Installed Requests!
 
-pip install numpy
+python -m pip install requests
 ECHO Installed Numpy!
 
-pip install matplotlib
+python -m pip install requests
 ECHO Installed MatPlotLib!
 
-pip install pandas
+python -m pip install requests
 ECHO Installed Pandas!
 ECHO All done!
 PAUSE
