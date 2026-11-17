@@ -9,7 +9,7 @@ Simulation of the litter cleanup of a hypothetical Virginia Beach
 - matplotlib
 - pandas
 
-Optionally, all can be installed using the provided requirement_installer.bat.
+Optionally, all can be installed using the provided requirement_installer.bat, though manually installing each requirement also works.
 
 ### Grid
 #### Depth
