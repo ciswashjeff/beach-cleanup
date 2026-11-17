@@ -3,7 +3,7 @@ beach-cleanup
 
 Simulation of the litter cleanup of a hypothetical Virginia Beach
 
-#### Requirements (Requires Python > 3.6 – python -m pip install)
+### Requirements (Requires Python > 3.6 – python -m pip install)
 - requests
 - numpy
 - matplotlib
@@ -11,21 +11,25 @@ Simulation of the litter cleanup of a hypothetical Virginia Beach
 
 Optionally, all can be installed using the provided requirement_installer.bat.
 
-#### Grid
+### Grid
+#### Depth
+Lorem Ipsum
+#### Tile Types
+Lorem Ipsum
 
-##### Depth
-##### Tile Types
+### Weather
+Lorem Ipsum
 
-#### Weather
+### Trash
+Lorem Ipsum
 
+### Cleaners
+Lorem Ipsum
 
-#### Trash
+### Validation
+Lorem Ipsum
 
-
-#### Cleaners
-
-
-#### Validation
-
-
-#### Recommendations
+### Recommendations
+- Download Python from the Windows Store, or from [here](https://www.python.org/). Version 3.12 or above is recommended.
+- The most recent version of Pandas is currently viewed as a security risk on Windows Smart App Control. As such, if it is blocked, it is recommended to use a non-Windows device if possible, or less recommended, install a prior Pandas version (ex. pip install pandas==3.1.1).
+- The given .py files are expected to be processed and viewed through Command Prompt.
