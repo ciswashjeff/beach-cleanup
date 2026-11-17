@@ -12,21 +12,20 @@ Simulation of the litter cleanup of a hypothetical Virginia Beach
 Optionally, all can be installed using the provided requirement_installer.bat.
 
 #### Grid
-=
+
 ##### Depth
 ##### Tile Types
 
 #### Weather
-=
+
 
 #### Trash
-=
+
 
 #### Cleaners
-=
+
 
 #### Validation
-=
+
 
 #### Recommendations
-=
