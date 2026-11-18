@@ -42,6 +42,7 @@ CLEANER_MINUTES = 15
 TRASH_MINUTES = 60
 DISPLAY_EVERY_HOURS = 1
 WEEK_BIAS = 3.5             # Multiply odds of the week's favored weather.
+KEEP_DRY_SAND_ROWS = 1   # most-inland dry-sand rows that never flood (0 = no limit)
 USE_HISTORICAL_WEATHER = True  # True downloads Open-Meteo records at runtime.
 SHOW_ANIMATION = True
 ANIMATION_INTERVAL_MS = 60
@@ -88,6 +89,28 @@ def checkIntervals():
     for interval in intervals:
         tick = gcd(tick, interval)
     return tick
+
+def maxWaterLevel(terrain, elevation):
+    """Highest water level allowed, in feet.
+
+    MODIFIED: the old cap sat just below the most-inland DIRT row, which still
+    let surges drown every sand tile. This cap keeps the KEEP_DRY_SAND_ROWS
+    most-inland dry-sand rows above water in every column, so part of the
+    beach always stays visible. It is a simulation boundary assumption, not
+    an observed limit on Virginia Key water levels.
+    """
+    inlandLimit = min(elevation[-1]) - 0.001  # Always leave somewhere to stand.
+    if KEEP_DRY_SAND_ROWS <= 0:
+        return inlandLimit
+    limits = []
+    for c in range(len(terrain[0])):
+        dry = sorted(elevation[r][c] for r in range(len(terrain))
+                     if terrain[r][c] == "dry_sand")
+        if len(dry) >= KEEP_DRY_SAND_ROWS:
+            limits.append(dry[-KEEP_DRY_SAND_ROWS])
+    if not limits:
+        return inlandLimit
+    return min(min(limits) - 0.001, inlandLimit)
 
 
 def buildWeekSequence(rng):
@@ -345,6 +368,7 @@ def main():
     originalTerrain, trashGrid, _beachZones = initial_beach_grid.createInitialGrid(
         ROWS, COLS, condition="shoreline", seed=SEED, includeOcean=False)
     elevation = tideMovement_updated.create_elevation_grid(originalTerrain)
+    tideCap = maxWaterLevel(originalTerrain, elevation)
     workers = createPeopleAndCleaners(originalTerrain, rng)
     current = "sunny"
     severity = "dry"
@@ -369,7 +393,7 @@ def main():
             # inundation just below the most-inland row's minimum elevation,
             # preserving a narrow emergency dry strip instead of crashing.
             # This is a boundary assumption, not an observed tide constraint.
-            tideLevel = min(tideLevel, min(elevation[-1]) - 0.001)
+            tideLevel = min(tideLevel, tideCap)
             terrain = tideMovement_updated.update_tides_grid(
                 originalTerrain, elevation, tideLevel)
             # Weather-inundated people and cleaners are repositioned onto
