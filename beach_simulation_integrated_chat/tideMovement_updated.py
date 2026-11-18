@@ -6,11 +6,18 @@ Elevation values are an illustrative approximation, not measured heights.
 
 BASE_LEVEL = 1.1  # Baseline water level (feet)
 
+# MODIFIED: wind setup grows roughly with the SQUARE of wind speed (wind stress
+# ~ speed^2), so light winds barely raise the water and storms dominate.
+# Calibrated so a 68 km/h tropical-storm wind still gives 2.72 ft, the same
+# as the old linear rule (68 * 0.04). Illustrative, not fitted to gauge data.
+REFERENCE_WIND_KMH = 68
+REFERENCE_WIND_SURGE_FT = 2.72
+WIND_SURGE_COEFF = REFERENCE_WIND_SURGE_FT / REFERENCE_WIND_KMH ** 2  # ft/(km/h)^2
 
 def wind_surge(weather):
     """Simplified wind-driven water rise, in feet."""
     if weather["wind_direction"] in ("N", "NE"):
-        return weather["wind_speed"] * 0.04
+        return WIND_SURGE_COEFF * weather["wind_speed"] ** 2
     return 0.0
 
 
