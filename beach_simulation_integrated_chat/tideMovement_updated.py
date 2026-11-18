@@ -21,10 +21,27 @@ REFERENCE_WIND_KMH = 68
 REFERENCE_WIND_SURGE_FT = 2.72
 WIND_SURGE_COEFF = REFERENCE_WIND_SURGE_FT / REFERENCE_WIND_KMH ** 2  # ft/(km/h)^2
 
+# MODIFIED: onshore winds push water up the beach; offshore winds pull it
+# back (set-down). Other directions (E, W) have no effect.
+ONSHORE_DIRECTIONS = ("N", "NE")
+OFFSHORE_DIRECTIONS = ("S", "SW")
+# ASSUMPTION, not measured: offshore set-down is half as strong as onshore
+# setup at the same wind speed.
+OFFSHORE_SETDOWN_FRACTION = 0.5
+# The water never drops below Mean Lower Low Water (0 ft, the reference level).
+MIN_WATER_LEVEL = 0.0
+
 def wind_surge(weather):
-    """Simplified wind-driven water rise, in feet."""
-    if weather["wind_direction"] in ("N", "NE"):
-        return WIND_SURGE_COEFF * weather["wind_speed"] ** 2
+    """Wind-driven water change in feet (wind speed in km/h).
+
+    Positive for onshore winds (water rises), negative for offshore winds
+    (water is pulled back), zero for other directions.
+    """
+    setup = WIND_SURGE_COEFF * weather["wind_speed"] ** 2
+    if weather["wind_direction"] in ONSHORE_DIRECTIONS:
+        return setup
+    if weather["wind_direction"] in OFFSHORE_DIRECTIONS:
+        return -OFFSHORE_SETDOWN_FRACTION * setup
     return 0.0
 
 
@@ -42,7 +59,8 @@ def water_level(weather):
     # "tropical storm". Accept both names for backwards compatibility.
     elif weather["type"] in ("tropical", "tropical storm"):
         level += wind_surge(weather) + pressure_surge(weather)
-    return level
+    # MODIFIED: offshore set-down can lower the water, but not below MLLW.
+    return max(level, MIN_WATER_LEVEL)
 
 
 def create_elevation_grid(terrain, sand_top=SAND_TOP_LEVEL, slope=None):
@@ -84,8 +102,11 @@ def create_elevation_grid(terrain, sand_top=SAND_TOP_LEVEL, slope=None):
 
 
 def update_tides_grid(original_terrain, elevation, level):
-    """Return a NEW flooded terrain grid without changing the original.
+    """Return a NEW terrain grid for this water level; the original is unchanged.
 
+    Any tile at or below the water level is water. MODIFIED: when the water
+    drops below normal (offshore wind), original water tiles that end up
+    above the water level are uncovered and shown as wet sand.
     This only changes terrain classification. Trash remains untouched.
     """
     if len(original_terrain) != len(elevation) or any(
@@ -94,11 +115,15 @@ def update_tides_grid(original_terrain, elevation, level):
     ):
         raise ValueError("terrain and elevation must have matching dimensions")
 
-    return [
-        ["water" if elevation[r][c] <= level else original_terrain[r][c]
-         for c in range(len(original_terrain[r]))]
-        for r in range(len(original_terrain))
-    ]
+    def tile(r, c):
+        if elevation[r][c] <= level:
+            return "water"
+        if original_terrain[r][c] == "water":
+            return "wet_sand"  # Uncovered seabed.
+        return original_terrain[r][c]
+
+    return [[tile(r, c) for c in range(len(original_terrain[r]))]
+            for r in range(len(original_terrain))]
 
 
 def show_tide_demo(terrain, before, flooded, recovered, save_path=None):
@@ -148,7 +173,7 @@ if __name__ == "__main__":
     # Baseline -> wind-driven flooding -> baseline again.
     baseline_level = BASE_LEVEL
     windy_weather = {
-        "type": "windy", "wind_speed": 25,
+        "type": "windy", "wind_speed": 49,
         "wind_direction": "NE", "pressure": 1010,
     }
     raised_level = water_level(windy_weather)
