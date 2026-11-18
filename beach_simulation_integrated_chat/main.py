@@ -99,19 +99,24 @@ def maxWaterLevel(terrain, elevation):
     beach always stays visible. It is a simulation boundary assumption, not
     an observed limit on Virginia Key water levels.
     """
+    if not isinstance(KEEP_DRY_SAND_ROWS, int) or KEEP_DRY_SAND_ROWS < 0:
+        raise ValueError("KEEP_DRY_SAND_ROWS must be a whole number, 0 or more")
     inlandLimit = min(elevation[-1]) - 0.001  # Always leave somewhere to stand.
-    if KEEP_DRY_SAND_ROWS <= 0:
+    if KEEP_DRY_SAND_ROWS == 0:
         return inlandLimit
     limits = []
     for c in range(len(terrain[0])):
         dry = sorted(elevation[r][c] for r in range(len(terrain))
                      if terrain[r][c] == "dry_sand")
-        if len(dry) >= KEEP_DRY_SAND_ROWS:
-            limits.append(dry[-KEEP_DRY_SAND_ROWS])
-    if not limits:
-        return inlandLimit
+        # MODIFIED: stop with a clear message instead of silently skipping
+        # columns (which could switch the cap off and flood all the sand).
+        if len(dry) < KEEP_DRY_SAND_ROWS:
+            raise ValueError(
+                f"KEEP_DRY_SAND_ROWS = {KEEP_DRY_SAND_ROWS}, but column {c} has "
+                f"only {len(dry)} dry-sand row(s) on this {len(terrain)}-row "
+                f"grid. Lower KEEP_DRY_SAND_ROWS or use more ROWS.")
+        limits.append(dry[-KEEP_DRY_SAND_ROWS])
     return min(min(limits) - 0.001, inlandLimit)
-
 
 def buildWeekSequence(rng):
     """Repeat every favored week type exactly WEEK_REPEATS times.
