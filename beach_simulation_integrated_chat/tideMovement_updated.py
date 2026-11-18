@@ -6,6 +6,13 @@ Elevation values are an illustrative approximation, not measured heights.
 
 BASE_LEVEL = 1.1  # Baseline water level (feet)
 
+# MODIFIED: fixed height of the top of the dry sand, in feet above MLLW (the
+# same reference as BASE_LEVEL, which matches Virginia Key mean sea level).
+# 5.4 ft is an ESTIMATE from Key Biscayne's ~3.4 ft NAVD88 ground elevation
+# (+2.01 ft NAVD88-to-MLLW at NOAA station 8723214). Replace with surveyed
+# Virginia Key dune-toe elevation (e.g., USGS lidar) when available.
+SAND_TOP_LEVEL = 5.4
+
 # MODIFIED: wind setup grows roughly with the SQUARE of wind speed (wind stress
 # ~ speed^2), so light winds barely raise the water and storms dominate.
 # Calibrated so a 68 km/h tropical-storm wind still gives 2.72 ft, the same
@@ -38,10 +45,15 @@ def water_level(weather):
     return level
 
 
-def create_elevation_grid(terrain, slope=0.2):
+def create_elevation_grid(terrain, sand_top=SAND_TOP_LEVEL, slope=None):
     """Create per-tile elevations using each column's curved water edge.
 
-    Rows increase inland, and each row inland adds ``slope`` feet.
+    Rows increase inland. MODIFIED: by default the beach has a FIXED height:
+    the most-inland sand row in every column sits at ``sand_top`` feet, and
+    the rise from BASE_LEVEL is split evenly over that column's sand rows.
+    Changing the grid size then changes only the detail, not the beach's
+    height. The same per-row step continues into the water and dirt rows.
+    Passing ``slope`` (feet per row) restores the old fixed-step behavior.
     """
     if not terrain or not terrain[0]:
         raise ValueError("terrain must be a nonempty rectangular 2D grid")
@@ -49,15 +61,25 @@ def create_elevation_grid(terrain, slope=0.2):
     cols = len(terrain[0])
     if any(len(row) != cols for row in terrain):
         raise ValueError("terrain must be rectangular")
-    if slope <= 0:
+    if slope is not None and slope <= 0:
         raise ValueError("slope must be positive")
+    if slope is None and sand_top <= BASE_LEVEL:
+        raise ValueError("sand_top must be above BASE_LEVEL")
 
     elevation = [[0.0 for _ in range(cols)] for _ in range(rows)]
     for c in range(cols):
         shoreline = next((r for r in range(rows)
                           if terrain[r][c] != "water"), rows)
+        if slope is None:
+            sand_rows = sum(terrain[r][c] in ("wet_sand", "dry_sand")
+                            for r in range(rows))
+            if sand_rows == 0:
+                raise ValueError(f"column {c} has no sand rows")
+            step = (sand_top - BASE_LEVEL) / sand_rows
+        else:
+            step = slope
         for r in range(rows):
-            elevation[r][c] = BASE_LEVEL + (r - shoreline + 1) * slope
+            elevation[r][c] = BASE_LEVEL + (r - shoreline + 1) * step
     return elevation
 
 
