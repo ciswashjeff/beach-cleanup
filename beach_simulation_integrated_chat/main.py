@@ -47,6 +47,8 @@ USE_HISTORICAL_WEATHER = True  # True downloads Open-Meteo records at runtime.
 SHOW_ANIMATION = True
 ANIMATION_INTERVAL_MS = 60
 SAVE_LAST_FRAME = "beach_final.png"
+CLEANER_DAYS = 30 #How frequently the cleaners will clean the beach
+CLEANER_INTERVAL = CLEANER_DAYS * 24 * 60 #in minutes
 
 # These illustrative hourly transitions are NOT estimated from the provided
 # historical data, which classifies only one weather type per WEEK. They allow
@@ -425,7 +427,7 @@ def main():
             created += depositPeopleLitter(terrain, trashGrid, rng)
         if minute % TRASH_MINUTES == 0:
             trashGrid = moveTrash(trashGrid, terrain, details, rng)
-        if minute % CLEANER_MINUTES == 0:
+        if (minute + tick_minutes) % CLEANER_INTERVAL == 0:
             for worker in workers:
                 cleaners.cleanerMovement(worker, terrain, trashGrid)
 
