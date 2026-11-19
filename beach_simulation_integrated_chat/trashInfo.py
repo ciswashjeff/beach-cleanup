@@ -23,7 +23,6 @@ def trashInfo(material, depth):
             "buoyancy": 0.5, # Chance to change grid layers
             "volume": vol, # Volume of the material, generated randomly
             "mass": mas, # Weight of the material, generated randomly
-            "weight": mas / 1000, # Convert grams to kilograms
             "density": (mas/vol) # The density of the material, calculated from M and V
         }
 
@@ -37,7 +36,6 @@ def trashInfo(material, depth):
             "buoyancy": 1.5, # Chance to change grid layers
             "volume": vol, # Volume of the material, generated randomly
             "mass": mas, # Weight of the material, generated randomly
-            "weight": mas / 1000, # Convert grams to kilograms
             "density": (mas/vol) # The density of the material, calculated from M and V
         }
 
