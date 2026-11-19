@@ -50,6 +50,14 @@ SAVE_LAST_FRAME = "beach_final.png"
 CLEANER_DAYS = 30 #How frequently the cleaners will clean the beach
 CLEANER_INTERVAL = CLEANER_DAYS * 24 * 60 #in minutes
 
+#dict to update the fraction of visitors during weather events
+#set all to 1 for original version of sim
+WEATHER_VISITOR_FRACTIONS = {
+    "sunny": 1.0,       # 100% of normal visitors
+    "windy": 0.75,      # 75% of normal visitors
+    "rainy": 0.25,      # 25% of normal visitors
+    "tropical": 0.0     # No visitors during tropical storms
+}
 # These illustrative hourly transitions are NOT estimated from the provided
 # historical data, which classifies only one weather type per WEEK. They allow
 # a self-contained offline example. To train from data, change the setting above.
@@ -212,6 +220,41 @@ def createPeopleAndCleaners(terrain, rng):
     consumes and clears it so no litter event is counted twice. Material and
     physical properties are initialized by trashInfo.trashInfo().
     """
+def updateVisitors(weather, terrain):
+
+    # Determine the percentage of visitors allowed
+    # under the current weather conditions.
+    fraction = WEATHER_VISITOR_FRACTIONS[weather["type"]]
+
+    # Calculate the target number of visitors.
+    targetPeople = round(PEOPLE_COUNT * fraction)
+
+    # Determine the number of people currently on the beach.
+    currentPeople = len(People_trash.people)
+
+    # If too many people are present, remove the excess.
+    # Removed people are considered to have ended their visit.
+    if currentPeople > targetPeople:
+
+        numLeaving = currentPeople - targetPeople
+
+        for i in range(numLeaving):
+            People_trash.people.pop()
+
+    # If more visitors are allowed, add new visitors.
+    elif currentPeople < targetPeople:
+
+        numEntering = targetPeople - currentPeople
+
+        # Uses the existing function from People_trash.py.
+        # New people are placed on walkable terrain.
+        People_trash.addPeople(
+            numEntering,
+            len(terrain),
+            terrain
+        )
+
+
 # Adds new litter and returns its total weight
 def depositPeopleLitter(terrain, trashGrid, rng):
 
@@ -428,6 +471,12 @@ def main():
             tideLevel = min(tideLevel, tideCap)
             terrain = tideMovement_updated.update_tides_grid(
                 originalTerrain, elevation, tideLevel)
+                
+            # MODIFIED:
+            # Update beach attendance based on the current weather.
+            # Tropical storms remove all visitors, while rainy weather
+            # reduces the number of people on the beach.
+            updateVisitors(details, terrain)
             # Weather-inundated people and cleaners are repositioned onto
             # walkable tiles to keep all subsequent moves physically valid.
             safe = [(r, c) for r, line in enumerate(terrain)
