@@ -34,7 +34,7 @@ MAX_HOURS = None            # Optional shorter run, e.g. 48; None = all weeks.
 PEOPLE_COUNT = 12
 CLEANER_COUNT = 3
 CLEANER_VISION = 5
-CLEANER_CAPACITY = 10        # Number of trash pieces, not mass.
+CLEANER_CAPACITY_KG = 22.68    # Maximum total trash weight in kg.
 WEATHER_MINUTES = 60
 PEOPLE_MINUTES = 5
 LITTER_MINUTES = 60         # One opportunity per person per hour (4% baseline).
@@ -202,7 +202,7 @@ def createPeopleAndCleaners(terrain, rng):
     valid = [(r, c) for r in range(len(terrain)) for c in range(len(terrain[r]))
              if cleaners.isWalkable(r, c, terrain)]
     starting_positions = rng.sample(valid, k=CLEANER_COUNT)
-    workers = [cleaners.createCleaner(r, c, CLEANER_VISION, CLEANER_CAPACITY)
+    workers = [cleaners.createCleaner(r, c, CLEANER_VISION, CLEANER_CAPACITY_KG)
                for r, c in starting_positions]
     return workers
 
