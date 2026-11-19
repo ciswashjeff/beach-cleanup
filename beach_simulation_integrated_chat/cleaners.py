@@ -11,7 +11,7 @@ def createCleaner(startRow, startCol, visionRadius, maxCapacity):
         "previousPosition": None,
         "visionRadius": visionRadius,
 
-        "maxCapacity": float(maxCapacity),  # Maximum weight in kg
+        "maxCapacity": maxCapacity,  # Maximum count of trash
         "trashCollected": 0.0,              # Current bag weight in kg
         "totalCollected": 0.0               # Lifetime weight collected in kg
     }
@@ -41,7 +41,7 @@ def isWalkable(row, col, terrainGrid):
 
 def cleanerMovement(cleaner, terrainGrid, trashGrid):
 
-    # If cleaner reaches maximum capacity, return to starting position
+    # If cleaner is full, return to starting position
     if cleaner["trashCollected"] >= cleaner["maxCapacity"]:
 
         returnToStart(cleaner, terrainGrid)
@@ -50,7 +50,7 @@ def cleanerMovement(cleaner, terrainGrid, trashGrid):
         if (cleaner["row"] == cleaner["startRow"] and
             cleaner["col"] == cleaner["startCol"]):
 
-            cleaner["trashCollected"] = 0.0
+            cleaner["trashCollected"] = 0
 
         return
 
@@ -69,7 +69,7 @@ def cleanerMovement(cleaner, terrainGrid, trashGrid):
 
         moveRandomly(cleaner, terrainGrid)
 
-    # Pick up trash if cleaner is standing on it
+    # Pick up trash if the cleaner is standing on it
     pickUpTrash(cleaner, trashGrid)
 # Checks for trash within the cleaner's vision radius
 def checkTrashVision(cleaner, terrainGrid, trashGrid):
@@ -275,7 +275,7 @@ def returnToStart(cleaner, terrainGrid):
         cleaner["row"], cleaner["col"] = chosenMove
 
 
-# Picks up trash based on total weight rather than number of pieces
+# Picks up trash if the cleaner occupies a cell containing trash
 def pickUpTrash(cleaner, trashGrid):
 
     row = cleaner["row"]
@@ -284,31 +284,16 @@ def pickUpTrash(cleaner, trashGrid):
     cell = trashGrid[row][col]
 
     # Calculate how much weight the cleaner can still carry
-    remainingCapacity = (
-        cleaner["maxCapacity"] - cleaner["trashCollected"]
-    )
+    remainingCapacity = max(0, cleaner["maxCapacity"] - cleaner["trashCollected"])
 
     # Each cell contains a list of trash dictionaries
     if isinstance(cell, list):
-
-        # Check each piece of trash
-        for piece in cell[:]:
-
-            weight = piece["weight"]
-
-            # Only collect the piece if it fits in the bag
-            if weight <= remainingCapacity:
-
-                cleaner["trashCollected"] += weight
-                cleaner["totalCollected"] += weight
-
-                remainingCapacity -= weight
-
-                # Remove collected trash from the beach
-                cell.remove(piece)
-
-            # Stop if the bag is full
-            if remainingCapacity <= 0:
-                break
-
-    return cleaner["trashCollected"]
+        picked = min(len(cell), remainingCapacity)
+        if picked:
+            del cell[:picked]
+    else:
+        picked = min(cell, remainingCapacity)
+        trashGrid[row][col] -= picked
+    cleaner["trashCollected"] += picked
+    cleaner["totalCollected"] += picked
+    return picked
