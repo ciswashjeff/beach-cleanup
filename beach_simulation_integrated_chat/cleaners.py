@@ -276,24 +276,56 @@ def returnToStart(cleaner, terrainGrid):
 
 
 # Picks up trash if the cleaner occupies a cell containing trash
-def pickUpTrash(cleaner, trashGrid):
 
+def pickUpTrash(cleaner, trashGrid):
     row = cleaner["row"]
     col = cleaner["col"]
-
     cell = trashGrid[row][col]
-
-    # Calculate how much weight the cleaner can still carry
-    remainingCapacity = max(0, cleaner["maxCapacity"] - cleaner["trashCollected"])
-
-    # Each cell contains a list of trash dictionaries
+    # Calculate remaining carrying capacity in kg.
+    remainingCapacity = max(
+        0,
+        cleaner["maxCapacity"] - cleaner["trashCollected"]
+    )
+    # Track the total mass collected during this pickup.
+    pickedWeight = 0.0
     if isinstance(cell, list):
-        picked = min(len(cell), remainingCapacity)
-        if picked:
-            del cell[:picked]
+        # Track which pieces should remain in the cell.
+        remainingTrash = []
+        for piece in cell:
+            # Retrieve the physical mass of this piece.
+            pieceWeight = piece["mass"]
+            # Check whether the cleaner can carry this piece.
+            if pieceWeight <= remainingCapacity:
+                # Record the mass actually collected.
+                pickedWeight += pieceWeight
+                # Reduce available carrying capacity.
+                remainingCapacity -= pieceWeight
+            else:
+                # Leave pieces that cannot fit in the cleaner's bag.
+                remainingTrash.append(piece)
+        # Update the original cell without replacing the list.
+        cell[:] = remainingTrash
     else:
-        picked = min(cell, remainingCapacity)
-        trashGrid[row][col] -= picked
-    cleaner["trashCollected"] += picked
-    cleaner["totalCollected"] += picked
-    return picked
+        # Preserve compatibility with older numeric trash grids.
+        # Here each numeric unit is assumed to represent 1 kg.
+        pickedWeight = min(cell, remainingCapacity)
+        trashGrid[row][col] -= pickedWeight
+    # Store the actual mass collected, not the number of pieces.
+    cleaner["trashCollected"] += pickedWeight
+    # Lifetime total is never reset when the cleaner unloads.
+    cleaner["totalCollected"] += pickedWeight
+    return pickedWeight
+    """
+    Pick up trash without exceeding the cleaner's carrying capacity.
+
+    MODIFIED:
+    The previous function counted the number of trash pieces
+    collected instead of their combined mass.
+
+    The updated function:
+    1. Calculates the remaining capacity in kg.
+    2. Checks the mass of each piece of trash.
+    3. Collects only pieces that fit.
+    4. Removes collected pieces from the grid.
+    5. Records the actual mass collected.
+    """
