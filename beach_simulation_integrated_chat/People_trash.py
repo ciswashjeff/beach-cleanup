@@ -8,26 +8,18 @@ litter = []
 
 #Changed people from being represented as a list to a dictionary
 # to match cleaners
-def addPeople(numPeople, gridSize, terrainGrid=None):
+def addPeople(numPeople, gridSize):
 
     for i in range(numPeople):
 
-        # MODIFIED: accepts the existing rectangular terrain grid; do not
-        # initialize people in ocean tiles. Retains old square-grid behavior.
-        if terrainGrid is not None:
-            valid = [(r, c) for r, line in enumerate(terrainGrid)
-                     for c in range(len(line)) if isWalkable(r, c, terrainGrid)]
-            if not valid:
-                raise ValueError("No walkable cells for people")
-            x, y = random.choice(valid)
-        else:
-            x = random.randint(0, gridSize - 1)
-            y = random.randint(0, gridSize - 1)
+        x = random.randint(0, gridSize - 1)
+        y = random.randint(0, gridSize - 1)
 
         person = {
             "row": x,
             "col": y,
             "previousPosition": None
+            "hasLittered": False #tracks if a person has littered during visit to limit to once per visit.
         }
 
         people.append(person)
@@ -38,8 +30,11 @@ def getPos(person):
 
 
 
-def litterProb(trashGrid=None):
+def litterProb():
     for person in people:
+        #skips people who have littered once, in main people are re-initilized at every visit
+        if person["hasLittered"]:
+            continue
         x, y = getPos(person)
         #just a random number I set we can update it to be more accuarae
         #current prob source https://www.discovermagazine.com/why-do-people-feel-the-need-to-litter-44804
@@ -47,25 +42,18 @@ def litterProb(trashGrid=None):
         probability = 0.04
 
         # Check for nearby litter
-        # MODIFIED: use the real trash grid when provided, so previously
-        # deposited and transported litter affects the nearby-trash effect.
-        if trashGrid is not None:
-            nearby = any(trashGrid[r][c] for r in range(max(0, x - 1),
-                min(len(trashGrid), x + 2)) for c in range(max(0, y - 1),
-                min(len(trashGrid[r]), y + 2)))
-        else:
-            nearby = any(abs(x - trash["row"]) <= 1 and
-                         abs(y - trash["col"]) <= 1 for trash in litter)
-        if nearby:
-            probability += 0.2
+        for trash in litter:
+            trashX, trashY = getPos(trash)
+           #source for bosted prob http://web.simmons.edu/~turnerg/alternative/CraftingNormativeMessages
+           #other potential bosted prob source:https://papers.tinbergen.nl/12061.pdf
+            if abs(x - trashX) <= 1 and abs(y - trashY) <= 1:
+                probability += 0.2
+                break
 
         # Determine whether person drops litter
         if random.random() < probability:
             litter.append({"row": x, "col": y})
-            # Preserve return data for main.py to convert each new litter
-            # event into a full trashInfo dictionary, not a bare coordinate.
-
-            
+            person["hasLittered"] = True
 
 def isWalkable(row, col, terrainGrid):
 
@@ -80,7 +68,7 @@ def isWalkable(row, col, terrainGrid):
         return False
 
     # Ocean cells cannot be entered
-    if terrainGrid[row][col] in (2, "water"):
+    if terrainGrid[row][col] == 2:
         return False
 
     return True
