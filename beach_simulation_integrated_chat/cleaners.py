@@ -50,7 +50,7 @@ def cleanerMovement(cleaner, terrainGrid, trashGrid):
         if (cleaner["row"] == cleaner["startRow"] and
             cleaner["col"] == cleaner["startCol"]):
 
-            cleaner["trashCollected"] = 0
+            cleaner["trashCollected"] = 0.0
 
         return
 
