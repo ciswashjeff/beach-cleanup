@@ -1,5 +1,5 @@
 import random
-
+from collections import deque
 # Creates a new cleaner
 def createCleaner(startRow, startCol, visionRadius, maxCapacity):
 
@@ -220,59 +220,70 @@ def moveRandomly(cleaner, terrainGrid):
 
 
 # Returns the cleaner to its starting position
+# using the shortest available walkable path.
 def returnToStart(cleaner, terrainGrid):
 
-    currentPosition = (
-        cleaner["row"],
-        cleaner["col"]
-    )
+    currentPosition = (cleaner["row"], cleaner["col"])
+    startPosition = (cleaner["startRow"], cleaner["startCol"])
 
-    startPosition = (
-        cleaner["startRow"],
-        cleaner["startCol"]
-    )
-
-    # Check if cleaner is already at starting position
+    # Already at starting position
     if currentPosition == startPosition:
         return
 
-    # Calculate distance to starting position
-    currentDistance = (
-        abs(cleaner["row"] - startPosition[0]) +
-        abs(cleaner["col"] - startPosition[1])
-    )
+    # Queue stores positions and paths to reach them
+    queue = deque([(currentPosition, [])])
 
-    possibleMoves = []
+    # Track visited cells to prevent loops
+    visited = {currentPosition}
 
-    adjacentCells = [
-        (cleaner["row"] - 1, cleaner["col"]),
-        (cleaner["row"] + 1, cleaner["col"]),
-        (cleaner["row"], cleaner["col"] - 1),
-        (cleaner["row"], cleaner["col"] + 1)
-    ]
+    while queue:
 
-    for move in adjacentCells:
+        position, path = queue.popleft()
+        row, col = position
 
-        row, col = move
+        # Check four adjacent cells
+        adjacentCells = [
+            (row - 1, col),
+            (row + 1, col),
+            (row, col - 1),
+            (row, col + 1)
+        ]
 
-        if isWalkable(row, col, terrainGrid):
+        for nextPosition in adjacentCells:
 
-            newDistance = (
-                abs(row - startPosition[0]) +
-                abs(col - startPosition[1])
-            )
+            nextRow, nextCol = nextPosition
 
-            if newDistance < currentDistance:
+            # Skip ocean and out-of-bounds cells
+            if not isWalkable(nextRow, nextCol, terrainGrid):
+                continue
 
-                possibleMoves.append(move)
+            # Skip previously visited cells
+            if nextPosition in visited:
+                continue
 
-    if possibleMoves:
+            visited.add(nextPosition)
 
-        chosenMove = random.choice(possibleMoves)
+            newPath = path + [nextPosition]
 
-        cleaner["previousPosition"] = currentPosition
+            # Found the starting position
+            if nextPosition == startPosition:
 
-        cleaner["row"], cleaner["col"] = chosenMove
+                # Move only one cell per timestep
+                nextMove = newPath[0]
+
+                cleaner["previousPosition"] = currentPosition
+
+                cleaner["row"], cleaner["col"] = nextMove
+
+                return
+
+            queue.append((nextPosition, newPath))
+
+    # No valid path to the starting position
+    # Cleaner remains in its current location
+    return
+
+
 
 
 # Picks up trash if the cleaner occupies a cell containing trash
