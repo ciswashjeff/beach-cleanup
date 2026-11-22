@@ -34,6 +34,22 @@ trashGrid = [
     [0, 1, 0, 3, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0],
     [0, 0, 0, 0, 2, 0, 1, 0, 0, 0, 3, 0, 0, 0]
 ]
+# New cleaner code also accepts cells containing lists of trash objects.
+# Each object's mass is measured in kilograms.
+def makeWeightedGrid(numericGrid):
+    return [
+        [[{"mass": 1.0} for _ in range(amount)] for amount in row]
+        for row in numericGrid
+    ]
+
+
+def gridWeight(grid):
+    return sum(
+        sum(piece["mass"] for piece in cell) if isinstance(cell, list) else cell
+        for row in grid for cell in row
+    )
+
+
 #create cleaners tests
 
 passed = 0
@@ -55,8 +71,8 @@ for row in range(len(beachGrid)):
             "previousPosition": None,
             "visionRadius": 3,
             "maxCapacity": 10,
-            "trashCollected": 0,
-            "totalCollected": 0
+            "trashCollected": 0.0,
+            "totalCollected": 0.0
         }
 
         if cleaner == expected:
@@ -308,66 +324,15 @@ print("Passed:", passed)
 print("Failed:", failed)
 print("-----------------------------------------\n")
 
-#pick up trash tests
-passed = 0
-failed = 0
-
-for row in range(len(beachGrid)):
-    for col in range(len(beachGrid[row])):
-
-        if beachGrid[row][col] == 2:
-            continue
-
-        for initialAmount in [0, 5, 9, 10]:
-
-            cleaner = cleaners.createCleaner(row, col, 3, 10)
-            cleaner["trashCollected"] = initialAmount
-
-            # Copy grid to avoid changing original
-            testTrashGrid = [r.copy() for r in trashGrid]
-
-            originalTrash = testTrashGrid[row][col]
-
-            expectedPickup = min(
-                originalTrash,
-                10 - initialAmount
-            )
-
-            cleaners.pickUpTrash(cleaner, testTrashGrid)
-
-            valid = (
-                testTrashGrid[row][col] == originalTrash - expectedPickup
-                and cleaner["trashCollected"] == initialAmount + expectedPickup
-                and cleaner["totalCollected"] == expectedPickup
-                and cleaner["trashCollected"] <= 10
-                and all(
-                    testTrashGrid[r][c] == trashGrid[r][c]
-                    for r in range(len(trashGrid))
-                    for c in range(len(trashGrid[r]))
-                    if (r, c) != (row, col)
-                )
-            )
-
-            if valid:
-                passed += 1
-            else:
-                failed += 1
-
-print("Trash pickup tests")
-print("Passed:", passed)
-print("Failed:", failed)
-print("-----------------------------------------\n")
-
-
 #cleanerMovement tests
 passed = 0
 failed = 0
 
 cleaner = cleaners.createCleaner(5, 5, 3, 10)
 
-testTrashGrid = [row.copy() for row in trashGrid]
+testTrashGrid = makeWeightedGrid(trashGrid)
 
-startingTrash = sum(sum(row) for row in testTrashGrid)
+startingTrash = gridWeight(testTrashGrid)
 
 for i in range(500):
 
@@ -386,18 +351,18 @@ for i in range(500):
         abs(newPosition[1] - oldPosition[1])
     )
 
-    remainingTrash = sum(sum(row) for row in testTrashGrid)
+    remainingTrash = gridWeight(testTrashGrid)
 
     valid = (
         movement <= 1
         and beachGrid[newPosition[0]][newPosition[1]] != 2
-        and remainingTrash + cleaner["totalCollected"] == startingTrash
+        and abs(remainingTrash + cleaner["totalCollected"] - startingTrash) < 1e-9
         and 0 <= cleaner["trashCollected"] <= cleaner["maxCapacity"]
         and cleaner["totalCollected"] >= oldTotal
         and all(
-            amount >= 0
+            all(piece["mass"] >= 0 for piece in cell) if isinstance(cell, list) else cell >= 0
             for row in testTrashGrid
-            for amount in row
+            for cell in row
         )
     )
 
@@ -434,89 +399,108 @@ print("-----------------------------------------\n")
 
 
 
-#checkTrashVision tests
-
-
-
-import cleaners
-
+#pickUpTrash tests (weight-based)
 passed = 0
 failed = 0
 
-# Test every walkable starting position
-for cleanerRow in range(len(beachGrid)):
-    for cleanerCol in range(len(beachGrid[cleanerRow])):
+# Each scenario: (piece masses, initial bag weight, capacity, expected pickup, remaining masses)
+scenarios = [
+    ([4.0, 3.0, 5.0], 0.0, 10.0, 7.0, [5.0]),
+    ([2.5, 1.25], 0.0, 10.0, 3.75, []),
+    ([4.0, 3.0, 5.0], 6.0, 10.0, 4.0, [3.0, 5.0]),
+    ([4.0, 3.0], 10.0, 10.0, 0.0, [4.0, 3.0]),
+    ([11.0, 2.0], 0.0, 10.0, 2.0, [11.0]),
+    ([], 0.0, 10.0, 0.0, []),
+]
 
-        if not cleaners.isWalkable(cleanerRow, cleanerCol, beachGrid):
+for masses, initialAmount, capacity, expectedPickup, expectedRemaining in scenarios:
+    cleaner = cleaners.createCleaner(5, 5, 3, capacity)
+    cleaner["trashCollected"] = initialAmount
+    testTrashGrid = [[[] for _ in row] for row in beachGrid]
+    testTrashGrid[5][5] = [{"mass": mass} for mass in masses]
+    originalTotal = gridWeight(testTrashGrid)
+
+    pickedWeight = cleaners.pickUpTrash(cleaner, testTrashGrid)
+    remainingMasses = [piece["mass"] for piece in testTrashGrid[5][5]]
+
+    valid = (
+        abs(pickedWeight - expectedPickup) < 1e-9
+        and abs(cleaner["trashCollected"] - (initialAmount + expectedPickup)) < 1e-9
+        and abs(cleaner["totalCollected"] - expectedPickup) < 1e-9
+        and remainingMasses == expectedRemaining
+        and abs(gridWeight(testTrashGrid) + pickedWeight - originalTotal) < 1e-9
+        and cleaner["trashCollected"] <= cleaner["maxCapacity"]
+    )
+    if valid:
+        passed += 1
+    else:
+        failed += 1
+        print("FAILED weighted pickup:", masses, "initial:", initialAmount)
+
+print("Weighted trash pickup tests")
+print("Passed:", passed)
+print("Failed:", failed)
+print("-----------------------------------------\n")
+
+#checkTrashVision tests (weight-based)
+passed = 0
+failed = 0
+weightedTrashGrid = makeWeightedGrid(trashGrid)
+for row in range(len(beachGrid)):
+    for col in range(len(beachGrid[row])):
+        if not cleaners.isWalkable(row, col, beachGrid):
             continue
-
-        # Test different vision radii
         for radius in [0, 1, 2, 3, 5, 10]:
-
-            cleaner = cleaners.createCleaner(
-                startRow=cleanerRow,
-                startCol=cleanerCol,
-                visionRadius=radius,
-                maxCapacity=10
-            )
-
-            expected = []
-
-            # Determine which trash tiles should be visible
-            for row in range(len(trashGrid)):
-                for col in range(len(trashGrid[row])):
-
-                    distance = (
-                        abs(cleanerRow - row) +
-                        abs(cleanerCol - col)
-                    )
-
-                    if (distance <= radius and
-                        trashGrid[row][col] > 0 and
-                        beachGrid[row][col] != 2):
-
-                        expected.append((row, col))
-
-            # Call the actual function
-            actual = cleaners.checkTrashVision(
-                cleaner, beachGrid, trashGrid
-            )
-
-            # Compare actual and expected results
+            cleaner = cleaners.createCleaner(row, col, radius, 10.0)
+            expected = [
+                (r, c)
+                for r in range(len(weightedTrashGrid))
+                for c in range(len(weightedTrashGrid[r]))
+                if abs(row - r) + abs(col - c) <= radius
+                and len(weightedTrashGrid[r][c]) > 0
+                and cleaners.isWalkable(r, c, beachGrid)
+            ]
+            actual = cleaners.checkTrashVision(cleaner, beachGrid, weightedTrashGrid)
             if actual == expected:
                 passed += 1
             else:
                 failed += 1
-                print("FAILED at:", cleanerRow, cleanerCol)
-                print("Vision radius:", radius)
-                print("Expected:", expected)
-                print("Actual:", actual)
-print("Trash vision test results")
-print("Tests passed:", passed)
-print("Tests failed:", failed)
+                print("FAILED weighted vision at:", (row, col), "radius:", radius)
+print("Weighted trash vision tests")
+print("Passed:", passed)
+print("Failed:", failed)
 print("-----------------------------------------\n")
 
+# Test that a full cleaner follows a shortest route around ocean obstacles.
+# The earlier return-to-start tests cover the original beach grid.
+passed = 0
+failed = 0
+obstacleGrid = [
+    [0, 2, 0, 0],
+    [0, 2, 0, 0],
+    [0, 0, 0, 0],
+]
+cleaner = cleaners.createCleaner(0, 0, 3, 10.0)
+cleaner["row"], cleaner["col"] = (0, 2)
+expectedFirstMove = (1, 2)  # The shortest path must go around the water.
+cleaners.returnToStart(cleaner, obstacleGrid)
+if (cleaner["row"], cleaner["col"]) == expectedFirstMove:
+    passed += 1
+else:
+    failed += 1
 
+# Verify that the cleaner unloads at its starting location.
+cleaner = cleaners.createCleaner(5, 5, 3, 10.0)
+cleaner["trashCollected"] = 10.0
+cleaner["totalCollected"] = 15.0
+emptyGrid = [[[] for _ in row] for row in beachGrid]
+cleaners.cleanerMovement(cleaner, beachGrid, emptyGrid)
+if cleaner["trashCollected"] == 0.0 and cleaner["totalCollected"] == 15.0:
+    passed += 1
+else:
+    failed += 1
 
-#findClosestTrash tets
-
-
-
-
-
-#moveTowardTrash tests
-
-
-
-#moveRandomly tests
-
-
-
-
-
-#return to start tests
-
-
-
-
-#pickUpTrash tests
+print("Shortest-path return and unloading tests")
+print("Passed:", passed)
+print("Failed:", failed)
+print("-----------------------------------------\n")
