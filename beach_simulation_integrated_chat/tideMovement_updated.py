@@ -51,7 +51,27 @@ def pressure_surge(weather):
 
 
 def water_level(weather):
-    """Calculate modeled water level from the weather dictionary."""
+    """Calculate modeled level using hourly variables PASSED FROM main.py.
+
+    Input dictionary from main.makeWeatherDetails():
+        type: Markov-selected hourly weather type
+        severity: Markov-selected hourly subtype (not used by tide formulas)
+        wind_speed: randomly sampled from historical subtype range (km/h)
+        pressure: randomly sampled from historical subtype range (hPa)
+        wind_direction: meteorological direction, e.g. 'NE'
+
+    The original behavior is intentionally preserved:
+    - Windy: wind-driven setup/set-down
+    - Tropical: wind-driven setup/set-down PLUS pressure effect
+    - Rainy and sunny: baseline level only
+    These formulas are an illustrative surge model, not astronomical tides.
+    """
+    # All four physical variables come from main for every hourly update.
+    # Validate their presence so the interface fails clearly if main changes.
+    for key in ("type", "wind_speed", "wind_direction", "pressure"):
+        if key not in weather:
+            raise KeyError(f"Missing hourly weather variable: {key}")
+
     level = BASE_LEVEL
     if weather["type"] == "windy":
         level += wind_surge(weather)
