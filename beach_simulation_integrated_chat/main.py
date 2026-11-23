@@ -28,7 +28,7 @@ import trashInfo
 # -------------------- USER-EDITABLE EXPERIMENT SETTINGS --------------------
 SEED = 42
 ROWS, COLS = 20, 36
-WEEK_REPEATS = 2            # Each of the four week types appears twice: 8 weeks.
+WEEK_REPEATS = 2            # Run 2 x 4 = 8 weeks; weekly types now come from Markov odds.
 HOURS_PER_WEEK = 168        # Seven days x 24 hours; don't alter for real weeks.
 MAX_HOURS = None            # Optional shorter run, e.g. 48; None = all weeks.
 PEOPLE_COUNT = 12
@@ -41,7 +41,7 @@ LITTER_MINUTES = 60         # One opportunity per person per hour (4% baseline).
 CLEANER_MINUTES = 15
 TRASH_MINUTES = 60
 DISPLAY_EVERY_HOURS = 1
-WEEK_BIAS = 3.5             # Multiply odds of the week's favored weather.
+# Weekly weather preference is set in combined_weather_markov.py (default 70%).
 KEEP_DRY_SAND_ROWS = 1   # most-inland dry-sand rows that never flood (0 = no limit)
 USE_HISTORICAL_WEATHER = True  # True downloads Open-Meteo records at runtime.
 SHOW_ANIMATION = True
@@ -58,30 +58,19 @@ WEATHER_VISITOR_FRACTIONS = {
     "rainy": 0.25,      # 25% of normal visitors
     "tropical": 0.0     # No visitors during tropical storms
 }
-# These illustrative hourly transitions are NOT estimated from the provided
-# historical data, which classifies only one weather type per WEEK. They allow
-# a self-contained offline example. To train from data, change the setting above.
+# Weather Markov chains are learned and stored ONLY in combined_weather_markov.
+# The weekly weather is sampled once per 168-hour week; its matching hourly
+# chain selects the current hourly type and subtype each simulated hour.
 WEATHER_STATES = combined_weather_markov.WEATHER_TYPES
-EXAMPLE_HOURLY_MATRIX = np.array([
-    [0.85, 0.07, 0.02, 0.06],  # rainy -> ...
-    [0.08, 0.82, 0.03, 0.07],  # windy -> ...
-    [0.12, 0.15, 0.65, 0.08],  # tropical -> ...
-    [0.07, 0.07, 0.01, 0.85],  # sunny -> ...
-])
 
-# Maps weather severities to modeled wind strengths, direction, and pressure.
-# These are explicitly illustrative, not values estimated by the weather API.
-WEATHER_ATTRIBUTES = {
-    ("rainy", "light"): (9, 1011),
-    ("rainy", "medium"): (19, 1007),
-    ("rainy", "heavy"): (32, 1001),
-    ("windy", "light"): (20, 1011),
-    ("windy", "medium"): (32, 1008),
-    ("windy", "strong"): (49, 1004),
-    ("sunny", "dry"): (5, 1015),
-    ("sunny", "humid"): (6, 1013),
-    ("tropical", "tropical"): (68, 985),
-}
+# Wind-speed and atmospheric-pressure ranges from weather_reference.py.
+# Values are the 25th to 75th percentiles of observed HOURLY conditions
+# at Virginia Key, NOT arbitrary estimates. Wind km/h, pressure hPa.
+# Each hour main draws a value inside the Markov-selected hourly subtype's
+# ranges. The tide model receives the resulting weather dictionary.
+# Wind direction continues to use the original illustrative random choices;
+# the reference table gave only the DOMINANT direction, not its distribution.
+# See makeWeatherDetails() below to edit the numeric ranges.
 TERRAIN_TYPES = ("water", "wet_sand", "dry_sand", "dirt")
 TERRAIN_COLORS = ("#6eb5d6", "#d8b57a", "#f2dba6", "#87a46d")
 
@@ -129,10 +118,10 @@ def maxWaterLevel(terrain, elevation):
     return min(min(limits) - 0.001, inlandLimit)
 
 def buildWeekSequence(rng):
-    """Repeat every favored week type exactly WEEK_REPEATS times.
+    """Legacy balanced-week helper, retained for older verification tests.
 
-    Shuffling a cycle ensures variety in the order while maintaining balanced
-    exposure to all four weather regimes across a complete experiment.
+    NOT used by main(): weekly weather is now selected probabilistically by
+    combined_weather_markov.next_weekly_weather() once every 168 hours.
     """
     sequence = []
     for _ in range(WEEK_REPEATS):
@@ -142,64 +131,72 @@ def buildWeekSequence(rng):
     return sequence
 
 
-def getWeatherMatrices():
-    """Load optional observed weekly chains, otherwise example hourly odds.
-
-    WARNING: weekly-to-hourly probabilities are not equivalent. With historical
-    mode, we convert the weekly rows to *relative weights* for a very persistent
-    illustrative hourly chain; a genuine hourly chain needs hourly observations.
-    """
-    if not USE_HISTORICAL_WEATHER:
-        return EXAMPLE_HOURLY_MATRIX, {}
-    weekly = combined_weather_markov.get_historical_weather()
-    _, week_matrix, severity = combined_weather_markov.build_weather_markov_chains(
-        weekly, combined_weather_markov.TROPICAL_WEEKS
-    )
-    hourly = np.zeros((len(WEATHER_STATES), len(WEATHER_STATES)))
-    for i, current in enumerate(WEATHER_STATES):
-        if current in week_matrix.index:
-            weights = np.array([float(week_matrix.loc[current, next_state])
-                                if next_state in week_matrix.columns else 0.0
-                                for next_state in WEATHER_STATES])
-        else:
-            weights = np.full(len(WEATHER_STATES), 1.0 / len(WEATHER_STATES))
-        # MODIFIED INTEGRATION: Missing tropical observations get a small
-        # explicitly assumed chance instead of making tropical impossible.
-        weights += 0.01
-        weights /= weights.sum()
-        hourly[i] = 0.12 * weights
-        hourly[i, i] += 0.88
-    print("Historical weekly data loaded; hourly persistence is an assumption.")
-    return hourly, severity
-
-
-def chooseNextWeather(current, favored, matrix, severityMatrices, previous, rng):
-    """One hourly Markov draw with elevated odds for the current week type."""
-    probabilities = matrix[WEATHER_STATES.index(current)].copy()
-    probabilities[WEATHER_STATES.index(favored)] *= WEEK_BIAS
-    probabilities /= probabilities.sum()  # Guarantee a stochastic row.
-    weather = rng.choices(WEATHER_STATES, weights=probabilities, k=1)[0]
-    severities = combined_weather_markov.SEVERITY_TYPES[weather]
-    if weather == "tropical":
-        severity = "tropical"
-    elif (weather in severityMatrices and weather in previous and
-          previous[weather] in severityMatrices[weather].index):
-        row = severityMatrices[weather].loc[previous[weather]]
-        severity = rng.choices(severities,
-                               weights=[float(row[s]) for s in severities], k=1)[0]
-    else:
-        # Fallback is uniform when no severity history is available.
-        severity = rng.choice(severities)
-    previous[weather] = severity
-    return weather, severity
-
-
 def makeWeatherDetails(weather, severity, rng):
-    """Convert categorical conditions into inputs for tide and trash rules."""
-    wind, pressure = WEATHER_ATTRIBUTES[(weather, severity)]
-    return {"type": weather, "severity": severity,
-            "wind_speed": wind, "pressure": pressure,
-            "wind_direction": rng.choice(("N", "NE", "E", "S", "SW", "W"))}
+    """Sample hourly wind speed (km/h) and pressure (hPa) for the Markov state.
+
+    The nine intervals below come from weather_reference.py's observed hourly
+    25th/75th percentiles. The sampled fields are given directly to
+    tideMovement_updated.water_level(details) and to existing beach rules.
+
+    Every simulated hour can draw a new wind speed and pressure, even if the
+    Markov chain returns the same weather type/subtype as the previous hour.
+    The direction is still sampled from the original illustrative directions.
+    """
+    if weather == "rainy":
+        if severity == "light":
+            wind_range = (9.2, 19.1)
+            pressure_range = (1014.6, 1018.8)
+        elif severity == "medium":
+            wind_range = (9.1, 19.7)
+            pressure_range = (1014.5, 1018.6)
+        elif severity == "heavy":
+            wind_range = (8.9, 19.6)
+            pressure_range = (1013.5, 1017.8)
+        else:
+            raise ValueError(f"Unknown rainy subtype: {severity}")
+
+    elif weather == "windy":
+        if severity == "light":
+            wind_range = (17.6, 18.7)
+            pressure_range = (1015.6, 1020.4)
+        elif severity == "medium":
+            wind_range = (20.0, 21.7)
+            pressure_range = (1015.6, 1020.9)
+        elif severity == "strong":
+            wind_range = (23.8, 28.2)
+            pressure_range = (1015.1, 1022.1)
+        else:
+            raise ValueError(f"Unknown windy subtype: {severity}")
+
+    elif weather == "sunny":
+        if severity == "dry":
+            wind_range = (8.8, 14.3)
+            pressure_range = (1015.9, 1020.0)
+        elif severity == "humid":
+            wind_range = (5.9, 11.7)
+            pressure_range = (1014.5, 1018.3)
+        else:
+            raise ValueError(f"Unknown sunny subtype: {severity}")
+
+    elif weather == "tropical":
+        if severity == "tropical":
+            wind_range = (10.5, 34.32)
+            pressure_range = (1011.45, 1017.12)
+        else:
+            raise ValueError(f"Unknown tropical subtype: {severity}")
+    else:
+        raise ValueError(f"Unknown hourly weather type: {weather}")
+
+    wind_speed = rng.uniform(*wind_range)
+    pressure = rng.uniform(*pressure_range)
+
+    return {
+        "type": weather,
+        "severity": severity,
+        "wind_speed": wind_speed,     # km/h for tideMovement_updated
+        "pressure": pressure,        # hPa for tideMovement_updated
+        "wind_direction": rng.choice(("N", "NE", "E", "S", "SW", "W")),
+    }
 
 
 def createPeopleAndCleaners(terrain, rng):
@@ -432,11 +429,19 @@ def main():
         raise ValueError("Week repeats and population counts must be valid")
     random.seed(SEED)  # Existing project functions use the global random module.
     rng = random.Random(SEED)
-    weeks = buildWeekSequence(rng)
-    hours = len(weeks) * HOURS_PER_WEEK if MAX_HOURS is None else MAX_HOURS
-    if not isinstance(hours, int) or hours <= 0 or hours > len(weeks) * HOURS_PER_WEEK:
+    totalWeeks = WEEK_REPEATS * len(WEATHER_STATES)
+    hours = totalWeeks * HOURS_PER_WEEK if MAX_HOURS is None else MAX_HOURS
+    if not isinstance(hours, int) or hours <= 0 or hours > totalWeeks * HOURS_PER_WEEK:
         raise ValueError("MAX_HOURS must be a positive integer within planned weeks")
-    matrix, severityMatrices = getWeatherMatrices()
+    if WEATHER_MINUTES != 60 or HOURS_PER_WEEK != 168:
+        raise ValueError("Markov weather requires a 60-minute hour and 168-hour week")
+
+    # All FIVE trained Markov chains stay inside the weather module.
+    combined_weather_markov.initialize_weather(
+        seed=SEED, use_historical=USE_HISTORICAL_WEATHER)
+    weekWeather = combined_weather_markov.next_weekly_weather()
+    weeks = [weekWeather]
+    current, severity = combined_weather_markov.next_hourly_weather()
 
     # Keep 2D trash as the sole owner of pieces. The optional 3D ocean grid is
     # intentionally disabled until depth-aware transport and cleanup exist.
@@ -445,23 +450,27 @@ def main():
     elevation = tideMovement_updated.create_elevation_grid(originalTerrain)
     tideCap = maxWaterLevel(originalTerrain, elevation)
     workers = createPeopleAndCleaners(originalTerrain, rng)
-    current = "sunny"
-    severity = "dry"
-    previousSeverities = {}
     details = makeWeatherDetails(current, severity, rng)
     terrain = originalTerrain
     created = 0
-    frames = [snapshot(terrain, trashGrid, workers, 0, weeks[0], details, 0)]
+    frames = [snapshot(terrain, trashGrid, workers, 0, weekWeather, details, 0)]
     startingTrash = countTrash(trashGrid)
 
     # At each minute boundary, execute all events due at that time. A weather
     # update at minute 60 takes effect for movement during the second hour.
     for minute in range(0, hours * 60, tick_minutes):
-        favored = weeks[minute // (HOURS_PER_WEEK * 60)]
+        # Keep the selected weekly type fixed for 168 simulated hours.
+        if minute > 0 and minute % (HOURS_PER_WEEK * 60) == 0:
+            weekWeather = combined_weather_markov.next_weekly_weather()
+            weeks.append(weekWeather)
+        favored = weekWeather
+
         if minute % WEATHER_MINUTES == 0:
-            current, severity = chooseNextWeather(
-                current, favored, matrix, severityMatrices, previousSeverities, rng)
-            details = makeWeatherDetails(current, severity, rng)
+            # Hour zero was selected before the loop; advance on later hours.
+            if minute > 0:
+                current, severity = combined_weather_markov.next_hourly_weather()
+                details = makeWeatherDetails(current, severity, rng)
+            # Pass this hour's sampled wind speed, direction and pressure to tide.
             tideLevel = tideMovement_updated.water_level(details)
             # MODEL LIMITATION: extreme illustrative surges can submerge the
             # entire finite grid, leaving nowhere for people to stand. Cap
@@ -521,7 +530,7 @@ def main():
         abs_tol=1e-9
     ), "Trash conservation failed: check creation, movement, or cleanup"
 
-    print(f"Hours: {hours} | week sequence: {weeks}")
+    print(f"Hours: {hours} | Markov-selected week sequence: {weeks}")
 
     print(f"Initial trash: {startingTrash:.2f} kg | "
           f"Litter added: {created:.2f} kg | "
