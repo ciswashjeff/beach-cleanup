@@ -23,7 +23,7 @@ import cleaners
 import combined_weather_markov
 import initial_beach_grid
 import People_trash
-import tideMovement_updated
+import tideMovement
 import trashInfo
 
 # -------------------- USER-EDITABLE EXPERIMENT SETTINGS --------------------
@@ -141,7 +141,7 @@ def makeWeatherDetails(weather, severity, rng):
 
     The nine intervals below come from weather_reference.py's observed hourly
     25th/75th percentiles. The sampled fields are given directly to
-    tideMovement_updated.water_level(details) and to existing beach rules.
+    tideMovement.water_level(details) and to existing beach rules.
 
     Every simulated hour can draw a new wind speed and pressure, even if the
     Markov chain returns the same weather type/subtype as the previous hour.
@@ -198,8 +198,8 @@ def makeWeatherDetails(weather, severity, rng):
     return {
         "type": weather,
         "severity": severity,
-        "wind_speed": wind_speed,     # km/h for tideMovement_updated
-        "pressure": pressure,        # hPa for tideMovement_updated
+        "wind_speed": wind_speed,     # km/h for tideMovement
+        "pressure": pressure,        # hPa for tideMovement
         "wind_direction": rng.choice(("N", "NE", "E", "S", "SW", "W")),
     }
 
@@ -597,9 +597,9 @@ def main():
     # the hidden terrain reserves those positions as None.
     combinedOriginal, _combinedTrash = mergeGrids(
         originalTerrain, trashGrid, externalOriginalTerrain, externalTrash)
-    externalElevation = tideMovement_updated.create_elevation_grid(combinedOriginal)
+    externalElevation = tideMovement.create_elevation_grid(combinedOriginal)
     externalTerrain = externalOriginalTerrain
-    elevation = tideMovement_updated.create_elevation_grid(originalTerrain)
+    elevation = tideMovement.create_elevation_grid(originalTerrain)
     tideCap = maxWaterLevel(originalTerrain, elevation)
     workers = createPeopleAndCleaners(originalTerrain, rng)
     details = makeWeatherDetails(current, severity, rng)
@@ -627,18 +627,18 @@ def main():
                 current, severity = combined_weather_markov.next_hourly_weather()
                 details = makeWeatherDetails(current, severity, rng)
             # Pass this hour's sampled wind speed, direction and pressure to tide.
-            tideLevel = tideMovement_updated.water_level(details)
+            tideLevel = tideMovement.water_level(details)
             # MODEL LIMITATION: extreme illustrative surges can submerge the
             # entire finite grid, leaving nowhere for people to stand. Cap
             # inundation just below the most-inland row's minimum elevation,
             # preserving a narrow emergency dry strip instead of crashing.
             # This is a boundary assumption, not an observed tide constraint.
             tideLevel = min(tideLevel, tideCap)
-            terrain = tideMovement_updated.update_tides_grid(
+            terrain = tideMovement.update_tides_grid(
                 originalTerrain, elevation, tideLevel)
 
             # ADDED: Apply the identical water level to the hidden perimeter.
-            floodedExternal = tideMovement_updated.update_tides_grid(
+            floodedExternal = tideMovement.update_tides_grid(
                 combinedOriginal, externalElevation, tideLevel)
             externalTerrain = [row.copy() for row in floodedExternal]
             # ADDED: Keep the visible center excluded from the hidden terrain.
