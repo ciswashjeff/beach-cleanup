@@ -321,7 +321,7 @@ def createPeopleAndCleaners(terrain, rng):
     valid = [(r, c) for r in range(len(terrain)) for c in range(len(terrain[r]))
              if cleaners.isWalkable(r, c, terrain)]
     starting_positions = rng.sample(valid, k=CLEANER_COUNT)
-    workers = [cleaners.createCleaner(r, c, CLEANER_VISION, CLEANER_CAPACITY)
+    workers = [cleaners.createCleaner(1, r, c, CLEANER_VISION, terrain)
                for r, c in starting_positions]
     return workers
 
