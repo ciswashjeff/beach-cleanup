@@ -5,7 +5,7 @@ from collections import deque
 cleaners = []
 
 
-def createCleaner(numCleaners, startRow, startCol, visionRadius, CAPACITY = 22.68, terrainGrid=None):
+def createCleaner(numCleaners, startRow, startCol, visionRadius, terrainGrid=None, CAPACITY = 22.68):
 
     if terrainGrid is None:
         raise ValueError("terrainGrid is required")
