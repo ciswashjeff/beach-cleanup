@@ -1,22 +1,56 @@
 import random
 from collections import deque
 # Creates a new cleaner
-def createCleaner(startRow, startCol, visionRadius, maxCapacity):
 
-    cleaner = {
-        "row": startRow,
-        "col": startCol,
-        "startRow": startRow,
-        "startCol": startCol,
-        "previousPosition": None,
-        "visionRadius": visionRadius,
+cleaners = []
 
-        "maxCapacity": maxCapacity,  # Maximum count of trash
-        "trashCollected": 0.0,              # Current bag weight in kg
-        "totalCollected": 0.0               # Lifetime weight collected in kg
-    }
 
-    return cleaner
+def createCleaner(numCleaners, startRow, startCol, visionRadius, CAPACITY = 22.68, terrainGrid=None):
+
+    if terrainGrid is None:
+        raise ValueError("terrainGrid is required")
+
+    # Find all walkable cells
+    walkableCells = []
+
+    for row in range(len(terrainGrid)):
+        for col in range(len(terrainGrid[row])):
+            if isWalkable(row, col, terrainGrid):
+                walkableCells.append((row, col))
+
+    # Ensure enough valid spawning locations exist
+    if numCleaners > len(walkableCells):
+        raise ValueError("Not enough walkable cells")
+
+    # Sort cells by distance from requested start
+    walkableCells.sort(
+        key=lambda cell: (
+            abs(cell[0] - startRow) +
+            abs(cell[1] - startCol)
+        )
+    )
+
+    # Create each cleaner
+    for i in range(numCleaners):
+
+        row, col = walkableCells[i]
+
+        cleaner = {
+            "row": row,
+            "col": col,
+            "startRow": row,
+            "startCol": col,
+            "previousPosition": None,
+            "visionRadius": visionRadius,
+            "maxCapacity": 22.68,
+            "trashCollected": 0.0,
+            "totalCollected": 0.0
+        }
+
+        cleaners.append(cleaner)
+
+    return cleaners
+
 
 
 # Checks if a cell can be walked on
@@ -40,61 +74,74 @@ def isWalkable(row, col, terrainGrid):
 
 
 def cleanerMovement(cleaner, terrainGrid, trashGrid):
+    # Empty bag if cleaner is already at its starting position
+    if (cleaner["row"] == cleaner["startRow"] and
+        cleaner["col"] == cleaner["startCol"]):
 
-    # If cleaner is full, return to starting position
-    if cleaner["trashCollected"] >= cleaner["maxCapacity"]:
-
-        returnToStart(cleaner, terrainGrid)
-
-        # Unload trash upon reaching starting position
-        if (cleaner["row"] == cleaner["startRow"] and
-            cleaner["col"] == cleaner["startCol"]):
-
+        cleaner["trashCollected"] = 0.0
+    # A piece can be too heavy for the remaining space in a partially filled bag.
+    # Once that happens, return to the starting position to unload.
+    if cleaner.get("needsUnload", False) or cleaner["trashCollected"] >= cleaner["maxCapacity"]:
+        if (cleaner["row"], cleaner["col"]) != (cleaner["startRow"], cleaner["startCol"]):
+            returnToStart(cleaner, terrainGrid)
+        if (cleaner["row"], cleaner["col"]) == (cleaner["startRow"], cleaner["startCol"]):
             cleaner["trashCollected"] = 0.0
-
+            cleaner["needsUnload"] = False
         return
 
-    # Check whether trash is within the cleaner's vision
-    visibleTrash = checkTrashVision(cleaner, terrainGrid, trashGrid)
+    # Pick up any trash already underneath the cleaner BEFORE attempting movement.
+    pickUpTrash(cleaner, trashGrid)
 
-    # If trash is visible, move toward the closest piece
-    if visibleTrash:
-
-        targetTrash = findClosestTrash(cleaner, visibleTrash)
-
-        moveTowardTrash(cleaner, targetTrash, terrainGrid)
-
-    # Otherwise, move randomly
+    # If a collectible piece at this cell will not fit, go unload the bag.
+    cell = trashGrid[cleaner["row"]][cleaner["col"]]
+    remaining = cleaner["maxCapacity"] - cleaner["trashCollected"]
+    if isinstance(cell, list):
+        needs_room = any(remaining < piece["mass"] <= cleaner["maxCapacity"] for piece in cell)
     else:
+        needs_room = cell > remaining and cleaner["trashCollected"] > 0
 
+    if needs_room:
+        cleaner["needsUnload"] = True
+        return
+
+    visibleTrash = checkTrashVision(cleaner, terrainGrid, trashGrid)
+    if visibleTrash:
+        targetTrash = findClosestTrash(cleaner, visibleTrash)
+        moveTowardTrash(cleaner, targetTrash, terrainGrid)
+    else:
         moveRandomly(cleaner, terrainGrid)
 
+    # Pick up trash at the newly reached cell during the current timestep.
     # Pick up trash if the cleaner is standing on it
     pickUpTrash(cleaner, trashGrid)
+
+    cell = trashGrid[cleaner["row"]][cleaner["col"]]
+    remaining = cleaner["maxCapacity"] - cleaner["trashCollected"]
+    if isinstance(cell, list):
+        needs_room = any(remaining < piece["mass"] <= cleaner["maxCapacity"] for piece in cell)
+    else:
+        needs_room = cell > remaining and cleaner["trashCollected"] > 0
+    if needs_room:
+        cleaner["needsUnload"] = True
+
+
 # Checks for trash within the cleaner's vision radius
 def checkTrashVision(cleaner, terrainGrid, trashGrid):
-
     visibleTrash = []
+    for row in range(len(trashGrid)):
+        for col in range(len(trashGrid[row])):
+            distance = abs(cleaner["row"] - row) + abs(cleaner["col"] - col)
+            if distance > cleaner["visionRadius"] or not isWalkable(row, col, terrainGrid):
+                continue
 
-    rows = len(trashGrid)
-    cols = len(trashGrid[0])
-
-    for row in range(rows):
-        for col in range(cols):
-
-            distance = (
-                abs(cleaner["row"] - row) +
-                abs(cleaner["col"] - col)
-            )
-
-            if distance <= cleaner["visionRadius"]:
-
-                # Only detect trash on walkable terrain
-                if (len(trashGrid[row][col]) if isinstance(trashGrid[row][col], list)
-                    else trashGrid[row][col]) > 0 and isWalkable(row, col, terrainGrid):
-
-                    visibleTrash.append((row, col))
-
+            cell = trashGrid[row][col]
+            # Ignore pieces heavier than the maximum capacity of an empty bag.
+            if isinstance(cell, list):
+                has_collectible = any(piece["mass"] <= cleaner["maxCapacity"] for piece in cell)
+            else:
+                has_collectible = cell > 0
+            if has_collectible:
+                visibleTrash.append((row, col))
     return visibleTrash
 
 
@@ -121,54 +168,25 @@ def findClosestTrash(cleaner, visibleTrash):
 
 # Moves the cleaner toward the selected piece of trash
 def moveTowardTrash(cleaner, targetTrash, terrainGrid):
-
-    possibleMoves = []
-
-    currentDistance = (
-        abs(cleaner["row"] - targetTrash[0]) +
-        abs(cleaner["col"] - targetTrash[1])
-    )
-
-    # Check all four adjacent cells
-    adjacentCells = [
-        (cleaner["row"] - 1, cleaner["col"]),  # Up
-        (cleaner["row"] + 1, cleaner["col"]),  # Down
-        (cleaner["row"], cleaner["col"] - 1),  # Left
-        (cleaner["row"], cleaner["col"] + 1)   # Right
-    ]
-
-    for move in adjacentCells:
-
-        row, col = move
-
-        # Check whether the cell is walkable
-        if isWalkable(row, col, terrainGrid):
-
-            newDistance = (
-                abs(row - targetTrash[0]) +
-                abs(col - targetTrash[1])
-            )
-
-            # Only consider moves closer to the trash
-            if newDistance < currentDistance:
-
-                possibleMoves.append(move)
-            
-
-    # Randomly select one of the available moves
-    if possibleMoves:
-
-        chosenMove = random.choice(possibleMoves)
-
-        cleaner["previousPosition"] = (
-            cleaner["row"], cleaner["col"]
-        )
-
-        cleaner["row"], cleaner["col"] = chosenMove
-        
-    # If no move gets the cleaner closer, move randomly
-    else:
-        moveRandomly(cleaner, terrainGrid)
+    # BFS finds a route even when a water obstacle requires moving away first.
+    start = (cleaner["row"], cleaner["col"])
+    if start == targetTrash:
+        return
+    queue = deque([(start, [])])
+    visited = {start}
+    while queue:
+        (row, col), path = queue.popleft()
+        for nextPosition in [(row-1, col), (row+1, col), (row, col-1), (row, col+1)]:
+            nextRow, nextCol = nextPosition
+            if nextPosition in visited or not isWalkable(nextRow, nextCol, terrainGrid):
+                continue
+            visited.add(nextPosition)
+            newPath = path + [nextPosition]
+            if nextPosition == targetTrash:
+                cleaner["previousPosition"] = start
+                cleaner["row"], cleaner["col"] = newPath[0]
+                return
+            queue.append((nextPosition, newPath))
 
 
 # Moves the cleaner randomly when no trash is visible
