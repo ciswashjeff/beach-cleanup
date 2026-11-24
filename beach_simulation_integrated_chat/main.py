@@ -29,7 +29,7 @@ import trashInfo
 
 # -------------------- USER-EDITABLE EXPERIMENT SETTINGS --------------------
 SEED = 42
-ROWS, COLS = 20, 36
+ROWS, COLS = 40, 50
 # ADDED: Number of hidden tiles around each edge of the displayed beach.
 EXTERNAL_BORDER = 5
 # ADDED: Extra physical trash pieces seeded into the hidden perimeter.
@@ -593,6 +593,160 @@ def recordTrashHour(locations, timestep, weather, favored, trackingLookup,
 # -------------------- END PER-PIECE TRASH TRACKING --------------------
 
 
+# -------------------- ADDED: STACKED TRACKING GRAPHS --------------------
+def plotTrackingSummary(trashTracking, tideTracking):
+    """Plot available trash and weather histories on a shared hourly x-axis.
+
+    NOTE: Do not plot total new trash introduced. Although we can identify
+    external-to-visible movement from recorded positions, newly deposited
+    litter at hour zero cannot be distinguished from initial trash: both
+    first appear in trashTracking at timestep zero. No source/origin key is
+    recorded. Omitting that panel avoids presenting an incomplete total.
+
+    All arrays below are temporary plotting calculations, NOT new tracking
+    variables; the simulation itself is not modified.
+    """
+    # tideTracking contains one record per completed simulation hour (1..N).
+    # The trash histories additionally contain their initial condition at 0.
+    if not tideTracking:
+        return
+    lastHour = max(item["timestep"] for item in tideTracking)
+    hours = list(range(lastHour + 1))
+
+    # Reconstruct beach and ocean piece counts from individual histories.
+    # Keep totals and sample counts to compute hourly mean displacement.
+    visibleCounts = [0] * (lastHour + 1)
+    oceanCounts = [0] * (lastHour + 1)
+    distanceTotals = [0.0] * (lastHour + 1)
+    distanceSamples = [0] * (lastHour + 1)
+
+    for record in trashTracking:
+        # Same list index represents the same hour in all four fields.
+        for hour, position, depth, distance in zip(
+                record["timesteps"], record["positions"],
+                record["layers"], record["distances"]):
+            if not 0 <= hour <= lastHour:
+                continue
+
+            # Cleaner removals happen before the hourly snapshot. A collected
+            # piece is not present at the end of its collection hour.
+            if (record["picked_up"] and
+                    record["pickup_timestep"] is not None and
+                    hour >= record["pickup_timestep"]):
+                continue
+
+            row, col = position
+            if depth is not None:
+                # Every non-None depth represents the 3D ocean, including 0.
+                oceanCounts[hour] += 1
+            elif 0 <= row < ROWS and 0 <= col < COLS:
+                # The external perimeter uses coordinates outside this range.
+                visibleCounts[hour] += 1
+
+            # These values already represent grid-coordinate displacement;
+            # take the mean across pieces present in any of the three grids.
+            distanceTotals[hour] += distance
+            distanceSamples[hour] += 1
+
+    # Do not invent a mean for an hour when no pieces were present.
+    meanDisplacement = [
+        distanceTotals[hour] / distanceSamples[hour]
+        if distanceSamples[hour] else float("nan")
+        for hour in hours
+    ]
+
+    # Reuse the environmental measurements recorded by the existing code.
+    # Each tideTracking entry is the weather that applied over (hour-1, hour].
+    tideHours = [item["timestep"] for item in tideTracking]
+    tideLevels = [item["tide_level"] for item in tideTracking]
+    windSpeeds = [item["wind_speed"] for item in tideTracking]
+
+    # Assign one consistent color to each weather category.
+    # All weather bars will occupy a single horizontal strip.
+    categories = ["sunny", "windy", "rainy", "tropical"]
+    weatherColors = {
+        "sunny": "#e8b74a",     # gold
+        "windy": "#4d92bd",     # blue
+        "rainy": "#62976b",     # green
+        "tropical": "#b76a9d"   # purple
+    }
+
+    # Six panels share identical horizontal units (simulation hours).
+    # The omitted new-trash panel would otherwise be third.
+    fig, axs = plt.subplots(6, 1, figsize=(15, 16), sharex=True,
+                            constrained_layout=True)
+    fig.suptitle("Beach and Ocean Simulation Over Time")
+
+    # Panel 1: Count pieces in the visible 2D beach only.
+    axs[0].plot(hours, visibleCounts)
+    axs[0].set_title("Total Trash on Visible Beach")
+    axs[0].set_ylabel("Pieces")
+
+    # Panel 2: Count pieces in any depth of the 3D ocean grid.
+    axs[1].plot(hours, oceanCounts)
+    axs[1].set_title("Total Trash in Ocean")
+    axs[1].set_ylabel("Pieces")
+
+    # Panel 3: Mean recorded displacement per present piece, in grid units.
+    axs[2].plot(hours, meanDisplacement)
+    axs[2].set_title("Mean Trash Displacement per Hour")
+    axs[2].set_ylabel("Grid units")
+
+    # Panel 4: Draw all hourly weather events in ONE horizontal strip.
+    # Each colored bar spans [hour-1, hour), and the color identifies the
+    # weather type. No different vertical rows are used for weather types.
+    for entry in tideTracking:
+        weather = entry["weather"]
+        axs[3].bar(
+            entry["timestep"] - 1,
+            height=1,
+            width=1,
+            bottom=0,
+            align="edge",
+            color=weatherColors[weather],
+            linewidth=0
+        )
+    axs[3].set_title("Hourly Weather Type")
+    axs[3].set_ylabel("Weather")
+    # Hide categorical y-axis labels: all weather types use the same row.
+    axs[3].set_yticks([])
+    axs[3].set_ylim(0, 1)
+
+    # Place the color key directly BELOW the hourly weather strip.
+    # Patch is already imported for the existing beach visualization.
+    axs[3].legend(
+        handles=[Patch(color=weatherColors[weather], label=weather.title())
+                 for weather in categories],
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.08),
+        ncol=4,
+        frameon=False
+    )
+
+    # Panel 5: Water level actually applied after the existing tide cap (ft).
+    axs[4].plot(tideHours, tideLevels)
+    axs[4].set_title("Applied Water Level")
+    axs[4].set_ylabel("Feet")
+
+    # Panel 6: Wind speed generated and used in each simulated hour (km/h).
+    axs[5].plot(tideHours, windSpeeds)
+    axs[5].set_title("Hourly Wind Speed")
+    axs[5].set_ylabel("km/h")
+    axs[5].set_xlabel("Simulation timestep (hours)")
+
+    # Match all horizontal axes; show subtle guides except in weather strips.
+    for index, ax in enumerate(axs):
+        ax.set_xlim(0, lastHour)
+        if index != 3:
+            ax.grid(True, alpha=0.25)
+
+    # Only displays a plot; does not change tracking, simulation, or animation.
+    plt.show()
+
+
+# -------------------- END STACKED TRACKING GRAPHS --------------------
+
+
 def snapshot(terrain, trashGrid, workers, hour, favored, weather, newLitter):
     """Copy the counts needed for animation, not every physical dictionary."""
     return {"terrain": [[tile for tile in row] for row in terrain],
@@ -719,6 +873,10 @@ def main():
     # layered-ocean trash at hour zero, separately from physical grid storage.
     trashTracking = []
     trackingLookup = {}
+    # ADDED TRACKING: Store one environmental record for each completed hour.
+    # This list is independent of per-piece trash histories and does not
+    # change the actual tide, wind, or pressure used by the simulation.
+    tideTracking = []
     registerTrashPieces(
         findTrashPositions(trashGrid, externalTrash, oceanGrid), 0,
         details["type"], weekWeather, trashTracking, trackingLookup)
@@ -823,6 +981,29 @@ def main():
 
         if (minute + tick_minutes) % 60 == 0:
             hour = (minute + tick_minutes) // 60
+            # ADDED TRACKING: Compare consecutive applied water levels to
+            # classify the tide as rising, falling, or steady. The first
+            # simulated hour has no earlier hourly reading to compare.
+            if not tideTracking:
+                tideState = "initial"
+            elif tideLevel > tideTracking[-1]["tide_level"] + 1e-9:
+                tideState = "rising"
+            elif tideLevel < tideTracking[-1]["tide_level"] - 1e-9:
+                tideState = "falling"
+            else:
+                tideState = "steady"
+
+            # ADDED TRACKING: Record the hourly weather type alongside wind
+            # speed (km/h), pressure (hPa), and the applied tide level (ft).
+            # All values correspond to the same completed simulation hour.
+            tideTracking.append({
+                "timestep": hour,
+                "tide_state": tideState,
+                "weather": details["type"],
+                "wind_speed": details["wind_speed"],
+                "pressure": details["pressure"],
+                "tide_level": tideLevel,
+            })
             # ADDED TRACKING: Record the 2D location, optional ocean layer,
             # weather, favored week and moved distance for this finished hour.
             recordTrashHour(
@@ -857,7 +1038,143 @@ def main():
           f"Cumulative outflow: {outgoingTotal:.2f} kg")
     print(f"Ocean mass: {oceanMovement.countOceanTrash(oceanGrid):.2f} kg | "
           f"Ocean-to-beach transfer: {oceanIncoming:.2f} kg")
+    # Plot the final distribution of trash in each ocean depth layer.
+    # Each layer is displayed vertically, separated by a dotted black line.
     visualize(frames)
+    numLayers = len(oceanGrid)
+    numRows = len(oceanGrid[0])
+    numCols = len(oceanGrid[0][0])
+
+    # Create a single figure for all ocean layers.
+    fig, ax = plt.subplots(figsize=(14, 12))
+
+    # Create a background grid for the ocean.
+    # 0 = no ocean at this position/depth (white)
+    # 1 = ocean at this position/depth (blue)
+    oceanDisplay = np.zeros((numLayers * numRows, numCols))
+
+    for depth in range(numLayers):
+        for row in range(numRows):
+            for col in range(numCols):
+
+                if oceanGrid[depth][row][col] is not None:
+                    oceanDisplay[depth * numRows + row][col] = 1
+
+    # Display all ocean layers together.
+    oceanCmap = ListedColormap(["white", "lightblue"])
+
+    ax.imshow(
+        oceanDisplay,
+        cmap=oceanCmap,
+        vmin=0,
+        vmax=1,
+        interpolation="nearest"
+    )
+
+    # Plot the plastic and glass trash in every layer.
+    for depth in range(numLayers):
+
+        plasticRows = []
+        plasticCols = []
+        plasticSizes = []
+
+        glassRows = []
+        glassCols = []
+        glassSizes = []
+
+        for row in range(numRows):
+            for col in range(numCols):
+
+                cell = oceanGrid[depth][row][col]
+
+                # None means this position is not part of the ocean layer.
+                if cell is None:
+                    continue
+
+                # Count each trash type at this coordinate.
+                plasticCount = sum(
+                    piece["material"] == "Plastic" for piece in cell
+                )
+
+                glassCount = sum(
+                    piece["material"] == "Glass" for piece in cell
+                )
+
+                # Adjust row coordinate to position the current layer
+                # below the previous layer.
+                displayRow = depth * numRows + row
+
+                if plasticCount > 0:
+                    plasticRows.append(displayRow)
+                    plasticCols.append(col)
+                    plasticSizes.append(25 + 16 * min(plasticCount, 8))
+
+                if glassCount > 0:
+                    glassRows.append(displayRow)
+                    glassCols.append(col)
+                    glassSizes.append(25 + 16 * min(glassCount, 8))
+
+        # Display plastic as red circles.
+        ax.scatter(
+            plasticCols,
+            plasticRows,
+            s=plasticSizes,
+            c="red",
+            marker="o",
+            edgecolors="white",
+            linewidths=0.4,
+            label="Plastic" if depth == 0 else None
+        )
+
+        # Display glass as purple squares.
+        ax.scatter(
+            glassCols,
+            glassRows,
+            s=glassSizes,
+            c="purple",
+            marker="s",
+            edgecolors="white",
+            linewidths=0.4,
+            label="Glass" if depth == 0 else None
+        )
+
+        # Draw a dotted black line separating each depth layer.
+        if depth < numLayers - 1:
+            ax.axhline(
+                y=(depth + 1) * numRows - 0.5,
+                color="black",
+                linestyle=":",
+                linewidth=2
+            )
+
+    # Label the center of each ocean layer.
+    layerCenters = [
+        depth * numRows + (numRows - 1) / 2
+        for depth in range(numLayers)
+    ]
+
+    ax.set_yticks(layerCenters)
+    ax.set_yticklabels([
+        f"Ocean Layer {depth}" for depth in range(numLayers)
+    ])
+
+    ax.set_xticks(range(0, numCols, 5))
+
+    ax.set_xlabel("Grid Column")
+    ax.set_ylabel("Ocean Depth Layer")
+    ax.set_title("Final Trash Distribution Across Ocean Layers")
+
+    ax.set_xlim(-0.5, numCols - 0.5)
+    ax.set_ylim(numLayers * numRows - 0.5, -0.5)
+
+    ax.legend(loc="upper right")
+
+    plt.tight_layout()
+    plt.show()
+    
+    # ADDED GRAPH: Use only existing tracking histories for stacked plots.
+    plotTrackingSummary(trashTracking, tideTracking)
+
     # MODIFIED: Provide both grids to future analyses without drawing hidden cells.
     return {"terrain": terrain, "trashGrid": trashGrid, "cleaners": workers,
             "frames": frames, "created": created, "removed": removed,
@@ -866,7 +1183,9 @@ def main():
             "oceanGrid": oceanGrid, "oceanIncoming": oceanIncoming,
             # ADDED TRACKING: Expose histories for later analysis; no new
             # graph, file export, print statement, or display is introduced.
-            "trashTracking": trashTracking}
+            "trashTracking": trashTracking,
+            # ADDED TRACKING: Expose separate per-hour tide/weather records.
+            "tideTracking": tideTracking}
 
 
 if __name__ == "__main__":
