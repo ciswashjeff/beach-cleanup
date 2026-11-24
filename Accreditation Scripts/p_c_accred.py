@@ -164,6 +164,10 @@ for step in range(STEPS + 1):
     plt.pause(DELAY)
 
 plt.ioff()
+
+# Save the final beach grid and line graph together
+fig.savefig("accreditation_results.png", dpi=300, bbox_inches="tight")
+
 plt.show()
 
 print("\nACCREDITATION RESULTS")
