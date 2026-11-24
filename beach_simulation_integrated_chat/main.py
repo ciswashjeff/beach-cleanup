@@ -24,6 +24,7 @@ import combined_weather_markov
 import initial_beach_grid
 import People_trash
 import tideMovement
+import oceanMovement
 import trashInfo
 
 # -------------------- USER-EDITABLE EXPERIMENT SETTINGS --------------------
@@ -44,6 +45,8 @@ WEATHER_MINUTES = 60
 PEOPLE_MINUTES = 5
 LITTER_MINUTES = 60         # One opportunity per person per hour (4% baseline).
 CLEANER_MINUTES = 15
+OCEAN_DEPTH_LEVELS = 4
+OCEAN_LOCKED_DEPTH = 2  # Depth 2 and deeper cannot rise
 TRASH_MINUTES = 60
 DISPLAY_EVERY_HOURS = 1
 # Weekly weather preference is set in combined_weather_markov.py (default 70%).
@@ -584,10 +587,12 @@ def main():
     weeks = [weekWeather]
     current, severity = combined_weather_markov.next_hourly_weather()
 
-    # MODIFIED: Keep the original visible 2D beach intact; 3D ocean transport
-    # remains disabled because the uploaded moveTrash() works in two dimensions.
-    originalTerrain, trashGrid, _beachZones = initial_beach_grid.createInitialGrid(
-        ROWS, COLS, condition="shoreline", seed=SEED, includeOcean=False)
+    originalTerrain, trashGrid, _beachZones, oceanGrid = initial_beach_grid.createInitialGrid(
+        ROWS, COLS, condition="shoreline", seed=SEED, includeOcean=True,
+        depthLevels=OCEAN_DEPTH_LEVELS)
+    previousTideLevel = tideMovement.BASE_LEVEL
+    oceanIncoming = 0.0
+    oceanRng = random.Random(SEED + 2)
 
     # ADDED: Generate a separately stored hidden perimeter with the same helper.
     externalOriginalTerrain, externalTrash = createExternalGrid(originalTerrain, rng)
@@ -607,7 +612,8 @@ def main():
     created = 0
     frames = [snapshot(terrain, trashGrid, workers, 0, weekWeather, details, 0)]
     # MODIFIED: Initial mass includes visible trash and the external reservoir.
-    startingTrash = countTrash(trashGrid) + countTrash(externalTrash)
+    startingTrash = (countTrash(trashGrid) + countTrash(externalTrash)
+                     + oceanMovement.countOceanTrash(oceanGrid))
     # ADDED: Cumulative boundary movement counts repeated crossings if they occur.
     incomingTotal = 0.0
     outgoingTotal = 0.0
@@ -680,6 +686,14 @@ def main():
                 trashGrid, externalTrash, terrain, externalTerrain, details, rng)
             incomingTotal += movedIn
             outgoingTotal += movedOut
+        # Ocean transport uses the same hourly weather and capped tide level.
+        # Run after 2D transport so newly stranded pieces do not move twice.
+        if minute % WEATHER_MINUTES == 0:
+            oceanGrid, stranded = oceanMovement.moveOceanTrash(
+                oceanGrid, trashGrid, terrain, details, tideLevel,
+                previousTideLevel, oceanRng, lockedDepth=OCEAN_LOCKED_DEPTH)
+            previousTideLevel = tideLevel
+            oceanIncoming += stranded
         if (minute + tick_minutes) % CLEANER_INTERVAL == 0:
             for worker in workers:
                 cleaners.cleanerMovement(worker, terrain, trashGrid)
@@ -691,7 +705,8 @@ def main():
                                        favored, details, created))
     removed = sum(worker["totalCollected"] for worker in workers)
     # MODIFIED: The hidden perimeter still contains real trash at the end.
-    remaining = countTrash(trashGrid) + countTrash(externalTrash)
+    remaining = (countTrash(trashGrid) + countTrash(externalTrash)
+                 + oceanMovement.countOceanTrash(oceanGrid))
 
     # Verify conservation of trash weight
     assert math.isclose(
@@ -712,12 +727,15 @@ def main():
           f"Hidden mass: {countTrash(externalTrash):.2f} kg | "
           f"Cumulative inflow: {incomingTotal:.2f} kg | "
           f"Cumulative outflow: {outgoingTotal:.2f} kg")
+    print(f"Ocean mass: {oceanMovement.countOceanTrash(oceanGrid):.2f} kg | "
+          f"Ocean-to-beach transfer: {oceanIncoming:.2f} kg")
     visualize(frames)
     # MODIFIED: Provide both grids to future analyses without drawing hidden cells.
     return {"terrain": terrain, "trashGrid": trashGrid, "cleaners": workers,
             "frames": frames, "created": created, "removed": removed,
             "externalTerrain": externalTerrain, "externalTrash": externalTrash,
-            "incoming": incomingTotal, "outgoing": outgoingTotal}
+            "incoming": incomingTotal, "outgoing": outgoingTotal,
+            "oceanGrid": oceanGrid, "oceanIncoming": oceanIncoming}
 
 
 if __name__ == "__main__":
