@@ -496,6 +496,103 @@ def moveTrashAcrossBoundary(visibleTrash, externalTrash, visibleTerrain,
 # -------------------- END HIDDEN EXTERNAL GRID HELPERS --------------------
 
 
+# -------------------- ADDED: PER-PIECE TRASH TRACKING --------------------
+# These helpers only read the existing 2D beach, external ring, and 3D ocean.
+# Nothing is written into physical trash dictionaries or movement functions.
+# Positions use displayed-beach (row, col) coordinates even outside the beach:
+# hidden-grid coordinates are shifted by EXTERNAL_BORDER. Ocean positions
+# share the same (row, col) system, with depth recorded separately in "layers".
+def findTrashPositions(visibleTrash, externalTrash, oceanGrid):
+    """Return {object id: (object, (row, col), depth or None)} for all trash."""
+    locations = {}
+    for row, line in enumerate(visibleTrash):
+        for col, cell in enumerate(line):
+            for piece in cell:
+                locations[id(piece)] = (piece, (row, col), None)
+
+    # ADDED TRACKING: The hidden ring is padded around the displayed beach.
+    for row, line in enumerate(externalTrash):
+        for col, cell in enumerate(line):
+            for piece in cell:
+                locations[id(piece)] = (
+                    piece, (row - EXTERNAL_BORDER, col - EXTERNAL_BORDER), None)
+
+    # ADDED TRACKING: The ocean's storage order is [depth][row][col].
+    # A None ocean cell is not water and contains no pieces to register.
+    for depth, oceanLayer in enumerate(oceanGrid):
+        for row, line in enumerate(oceanLayer):
+            for col, cell in enumerate(line):
+                if cell is not None:
+                    for piece in cell:
+                        locations[id(piece)] = (piece, (row, col), depth)
+    return locations
+
+
+def registerTrashPieces(locations, timestep, weather, favored, trashTracking,
+                        trackingLookup):
+    """Create exactly one record per physical piece, including newly dropped litter."""
+    for identity, (piece, position, depth) in locations.items():
+        if identity not in trackingLookup:
+            # ADDED TRACKING: Every time-series key has a matching index.
+            # None means a piece is not in the layered ocean at that timestep.
+            record = {
+                "timesteps": [timestep],
+                "positions": [position],
+                "layers": [depth],
+                "weather": [weather],
+                "favored_week": [favored],
+                "picked_up": False,
+                "pickup_timestep": None,
+                "distances": [0],
+            }
+            trashTracking.append(record)
+            # Retain the original object reference to avoid id reuse when a
+            # piece is collected; this does not modify the physical object.
+            trackingLookup[identity] = (piece, record)
+
+
+def recordTrashHour(locations, timestep, weather, favored, trackingLookup,
+                    pickupPositions):
+    """Append positions/layers and per-hour 3D Manhattan movement distances."""
+    for identity, (_piece, record) in trackingLookup.items():
+        # ADDED TRACKING: Stop the history after the piece was picked up.
+        if record["picked_up"] and record["pickup_timestep"] != timestep:
+            continue
+        if identity in locations:
+            _piece, position, depth = locations[identity]
+        elif identity in pickupPositions:
+            position, depth = pickupPositions[identity]
+        else:
+            continue
+
+        # ADDED TRACKING: Depth None represents ordinary 2D storage. Treat
+        # its effective depth as zero when measuring a transfer to/from the
+        # ocean surface; entering ocean depth 0 adds no artificial distance.
+        previous = record["positions"][-1]
+        oldDepth = record["layers"][-1]
+        distance = (abs(position[0] - previous[0]) +
+                    abs(position[1] - previous[1]) +
+                    abs((depth if depth is not None else 0) -
+                        (oldDepth if oldDepth is not None else 0)))
+
+        if record["timesteps"][-1] == timestep:
+            # The creation timestep is already present. Update its endpoint
+            # without duplicating weather/timestep entries.
+            record["positions"][-1] = position
+            record["layers"][-1] = depth
+            record["distances"][-1] += distance
+        else:
+            record["timesteps"].append(timestep)
+            record["positions"].append(position)
+            record["layers"].append(depth)
+            record["weather"].append(weather)
+            record["favored_week"].append(favored)
+            record["distances"].append(distance)
+
+
+# -------------------- END PER-PIECE TRASH TRACKING --------------------
+
+
 def snapshot(terrain, trashGrid, workers, hour, favored, weather, newLitter):
     """Copy the counts needed for animation, not every physical dictionary."""
     return {"terrain": [[tile for tile in row] for row in terrain],
@@ -618,6 +715,14 @@ def main():
     incomingTotal = 0.0
     outgoingTotal = 0.0
 
+    # ADDED TRACKING: Register the initially generated visible, hidden, and
+    # layered-ocean trash at hour zero, separately from physical grid storage.
+    trashTracking = []
+    trackingLookup = {}
+    registerTrashPieces(
+        findTrashPositions(trashGrid, externalTrash, oceanGrid), 0,
+        details["type"], weekWeather, trashTracking, trackingLookup)
+
     # At each minute boundary, execute all events due at that time. A weather
     # update at minute 60 takes effect for movement during the second hour.
     for minute in range(0, hours * 60, tick_minutes):
@@ -679,6 +784,12 @@ def main():
                 People_trash.moveRandomly(person, terrain)
         if minute % LITTER_MINUTES == 0:
             created += depositPeopleLitter(terrain, trashGrid, rng)
+            # ADDED TRACKING: Capture each new piece's starting coordinates
+            # before weather moves it; this does not affect litter creation.
+            registerTrashPieces(
+                findTrashPositions(trashGrid, externalTrash, oceanGrid),
+                minute // 60, details["type"], favored,
+                trashTracking, trackingLookup)
         if minute % TRASH_MINUTES == 0:
             # MODIFIED: Move both grids together using the ORIGINAL moveTrash().
             # One movement update can carry objects onto or off the visible beach.
@@ -694,12 +805,29 @@ def main():
                 previousTideLevel, oceanRng, lockedDepth=OCEAN_LOCKED_DEPTH)
             previousTideLevel = tideLevel
             oceanIncoming += stranded
+        # ADDED TRACKING: Observe what was present immediately before and
+        # after the unchanged cleaner calls to identify exactly which pieces
+        # were picked up, including their last coordinates and ocean depth.
+        pickupPositions = {}
         if (minute + tick_minutes) % CLEANER_INTERVAL == 0:
+            beforeCleanup = findTrashPositions(trashGrid, externalTrash, oceanGrid)
             for worker in workers:
                 cleaners.cleanerMovement(worker, terrain, trashGrid)
+            afterCleanup = findTrashPositions(trashGrid, externalTrash, oceanGrid)
+            for identity in beforeCleanup.keys() - afterCleanup.keys():
+                _piece, position, depth = beforeCleanup[identity]
+                pickupPositions[identity] = (position, depth)
+                record = trackingLookup[identity][1]
+                record["picked_up"] = True
+                record["pickup_timestep"] = (minute + tick_minutes + 59) // 60
 
         if (minute + tick_minutes) % 60 == 0:
             hour = (minute + tick_minutes) // 60
+            # ADDED TRACKING: Record the 2D location, optional ocean layer,
+            # weather, favored week and moved distance for this finished hour.
+            recordTrashHour(
+                findTrashPositions(trashGrid, externalTrash, oceanGrid),
+                hour, details["type"], favored, trackingLookup, pickupPositions)
             if hour % DISPLAY_EVERY_HOURS == 0 or hour == hours:
                 frames.append(snapshot(terrain, trashGrid, workers, hour,
                                        favored, details, created))
@@ -735,7 +863,10 @@ def main():
             "frames": frames, "created": created, "removed": removed,
             "externalTerrain": externalTerrain, "externalTrash": externalTrash,
             "incoming": incomingTotal, "outgoing": outgoingTotal,
-            "oceanGrid": oceanGrid, "oceanIncoming": oceanIncoming}
+            "oceanGrid": oceanGrid, "oceanIncoming": oceanIncoming,
+            # ADDED TRACKING: Expose histories for later analysis; no new
+            # graph, file export, print statement, or display is introduced.
+            "trashTracking": trashTracking}
 
 
 if __name__ == "__main__":
