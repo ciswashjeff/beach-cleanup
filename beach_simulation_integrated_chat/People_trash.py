@@ -28,7 +28,8 @@ def addPeople(numPeople, gridSize, terrainGrid=None):
             "row": x,
             "col": y,
             "previousPosition": None,
-            "hasLittered": False 
+            "hasLittered": False,
+            "willLitter": random.random() < 0.04 
         }
 
         people.append(person)
@@ -44,28 +45,9 @@ def litterProb(trashGrid=None):
         if person["hasLittered"]:
             continue
         x, y = getPos(person)
-        #just a random number I set we can update it to be more accuarae
-        #current prob source https://www.discovermagazine.com/why-do-people-feel-the-need-to-litter-44804
-        #other potential source https://www.barrowga.org/DocumentCenter/View/116/Littering-Facts-PDF
-        probability = 0.04
-
-        # Check for nearby litter
-        # MODIFIED: use the real trash grid when provided, so previously
-        # deposited and transported litter affects the nearby-trash effect.
-        if trashGrid is not None:
-            nearby = any(trashGrid[r][c] for r in range(max(0, x - 1),
-                min(len(trashGrid), x + 2)) for c in range(max(0, y - 1),
-                min(len(trashGrid[r]), y + 2)))
-        else:
-            nearby = any(abs(x - trash["row"]) <= 1 and
-                         abs(y - trash["col"]) <= 1 for trash in litter)
-        if nearby:
-           #http://web.simmons.edu/~turnerg/alternative/CraftingNormativeMessages
-           #other potential bosted prob source:https://papers.tinbergen.nl/12061.pdf
-            probability += 0.2
-
-        # Determine whether person drops litter
-        if random.random() < probability:
+        # Each visitor gets one 4% chance, assigned when they enter.
+        # Selected visitors litter at their first opportunity.
+        if person["willLitter"]:
             litter.append({"row": x, "col": y})
             person["hasLittered"] = True
             # Preserve return data for main.py to convert each new litter
