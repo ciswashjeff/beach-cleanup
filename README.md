@@ -1,7 +1,7 @@
 beach-cleanup
 =
 
-Simulation of the litter cleanup of a hypothetical Virginia Beach
+Simulation of the litter cleanup of a hypothetical Floridian beach (specifically, Virginia Key)
 
 ### Requirements (Requires Python > 3.6 – python -m pip install)
 - requests
