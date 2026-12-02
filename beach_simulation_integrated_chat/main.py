@@ -28,35 +28,53 @@ import oceanMovement
 import trashInfo
 
 # -------------------- USER-EDITABLE EXPERIMENT SETTINGS --------------------
-SEED = 42
-ROWS, COLS = 40, 50
-# ADDED: Number of hidden tiles around each edge of the displayed beach.
-EXTERNAL_BORDER = 5
-# ADDED: Extra physical trash pieces seeded into the hidden perimeter.
-EXTERNAL_STARTING_PIECES = 50
-WEEK_REPEATS = 2            # Run 2 x 4 = 8 weeks; weekly types now come from Markov odds.
-HOURS_PER_WEEK = 168        # Seven days x 24 hours; don't alter for real weeks.
-MAX_HOURS = None            # Optional shorter run, e.g. 48; None = all weeks.
-PEOPLE_COUNT = 12
-CLEANER_COUNT = 3
-CLEANER_VISION = 5
+ANIMATION_INTERVAL_MS = 60
+
 CLEANER_CAPACITY = 50.0  # Maximum carrying capacity in kg
-WEATHER_MINUTES = 60
-PEOPLE_MINUTES = 5
-LITTER_MINUTES = 60         # One opportunity per person per hour (4% baseline).
+CLEANER_COUNT = 3
+CLEANER_DAYS = 30       # How frequently the cleaners clean the beach
+CLEANER_HOURS = 8
+CLEANER_INTERVAL = CLEANER_DAYS * 24 * 60  # In minutes
+CLEANER_DURATION = CLEANER_HOURS * 60
 CLEANER_MINUTES = 15
+CLEANER_VISION = 5
+
+DISPLAY_EVERY_HOURS = 1
+
+# Number of hidden tiles around each edge of the displayed beach.
+EXTERNAL_BORDER = 5
+
+# Extra physical trash pieces seeded into the hidden perimeter.
+EXTERNAL_STARTING_PIECES = 50
+
+HOURS_PER_WEEK = 168    # Seven days x 24 hours
+
+KEEP_DRY_SAND_ROWS = 1  # Most-inland dry-sand rows that never flood
+
+LITTER_MINUTES = 60     # Littering check interval
+
+MAX_HOURS = None        # None = all weeks
+
 OCEAN_DEPTH_LEVELS = 4
 OCEAN_LOCKED_DEPTH = 2  # Depth 2 and deeper cannot rise
-TRASH_MINUTES = 60
-DISPLAY_EVERY_HOURS = 1
-# Weekly weather preference is set in combined_weather_markov.py (default 70%).
-KEEP_DRY_SAND_ROWS = 1   # most-inland dry-sand rows that never flood (0 = no limit)
-USE_HISTORICAL_WEATHER = True  # True downloads Open-Meteo records at runtime.
-SHOW_ANIMATION = True
-ANIMATION_INTERVAL_MS = 60
+
+PEOPLE_COUNT = 12
+PEOPLE_MINUTES = 5
+
+ROWS, COLS = 40, 50
+
 SAVE_LAST_FRAME = "beach_final.png"
-CLEANER_DAYS = 30 #How frequently the cleaners will clean the beach
-CLEANER_INTERVAL = CLEANER_DAYS * 24 * 60 #in minutes
+SEED = 42
+SHOW_ANIMATION = True
+
+TRASH_MINUTES = 60
+
+USE_HISTORICAL_WEATHER = True  # Downloads Open-Meteo records at runtime
+
+WEATHER_MINUTES = 60
+
+# Weekly weather preference is set in combined_weather_markov.py (default 70%).
+WEEK_REPEATS = 2        # Run 2 x 4 = 8 weeks
 
 #dict to update the fraction of visitors during weather events
 #set all to 1 for original version of sim
@@ -967,7 +985,11 @@ def main():
         # after the unchanged cleaner calls to identify exactly which pieces
         # were picked up, including their last coordinates and ocean depth.
         pickupPositions = {}
-        if (minute + tick_minutes) % CLEANER_INTERVAL == 0:
+        
+        if (minute >= CLEANER_INTERVAL
+                and minute % CLEANER_INTERVAL < CLEANER_DURATION
+                and minute % CLEANER_MINUTES == 0):
+        
             beforeCleanup = findTrashPositions(trashGrid, externalTrash, oceanGrid)
             for worker in workers:
                 cleaners.cleanerMovement(worker, terrain, trashGrid)
