@@ -1,7 +1,7 @@
 beach-cleanup
 =
 
-Simulation of the litter cleanup of a hypothetical Virginia Beach
+Simulation of the litter cleanup of a hypothetical Florida Beach
 
 ### Requirements (Requires Python > 3.6 – python -m pip install)
 - requests
@@ -34,13 +34,17 @@ Plastic is the easier to move material of the two, having no resistance to wind 
 Glass has a resistance to wind and water, and has a heavier buoyancy, along with larger volume and density ranges (10.0 -> 200.0 cm^3, 2.40 -> 2.60 g/cm^3).
 
 ### Weather
-Lorem Ipsum
+The weather is simulated via a set of Markov chains. These events were based off of a weather API from our chosen setting (Virginia Key, Florida). The first chain selects one of four possible weather statuses: rainy, windy, tropical (as in, a tropical storm), and sunny. 
+
+The weekly weather is sampled once per week (in this instance, it is 168 hours), and its matching hourly Markov chain selects the current hourly type each simulated hour. From there, a set of conditional ***hourly*** Markov chains (one per type) generate the hourly conditions and their severity, yet the weekly chain is preferred probability-wise. 
+
+The rain and wind severity amounts are computed based on the historical hourly measurements and are _not_ meant to represent the entire week's severity levels.
 
 ### Cleaners
-Lorem Ipsum
+Cleaners, in this case, are defined as simulations of people who clean the beach once per month. They work for 15 minutes when they do work, using a starting location and moving accordingly if the cells of the grid are walkable, and will not clean in rain.
 
 ### Validation
-Lorem Ipsum
+(WIP)
 
 ### Recommendations
 - Download Python from the Windows Store, or from [here](https://www.python.org/). Version 3.12 or above is recommended.
