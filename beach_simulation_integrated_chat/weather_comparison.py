@@ -150,7 +150,10 @@ def simulate(weekWeather, hours):
                 previousTideLevel, oceanRng, lockedDepth=OCEAN_LOCKED_DEPTH)
             previousTideLevel = tideLevel
             oceanIncoming += stranded
-        if (minute + tick_minutes) % CLEANER_INTERVAL == 0:
+        if (minute >= CLEANER_INTERVAL
+                and minute % CLEANER_INTERVAL < CLEANER_DURATION
+                and minute % CLEANER_MINUTES == 0):
+        
             for worker in workers:
                 cleaners.cleanerMovement(worker, terrain, trashGrid)
         if (minute + tick_minutes) % 60 == 0:
