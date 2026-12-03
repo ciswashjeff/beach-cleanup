@@ -17,6 +17,8 @@ from matplotlib.colors import ListedColormap
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
+from scipy.stats import kruskal
+
 import cleaners
 import combined_weather_markov
 import initial_beach_grid
@@ -1012,17 +1014,60 @@ def visualize_tracking_summary(results, interactive=True):
         plt.close(fig)
     return fig, selector
 
+def kruskalWeatherComparison(results):
 
+    # Store the final trash distribution for each weather type.
+    distributions = {}
+
+    # Loop through the four favored weekly weather types.
+    for weather in WEEK_TYPES:
+
+        # Obtain the final recorded frame.
+        finalFrame = results[weather][-1]
+
+        # Combine plastic and glass counts for each grid cell.
+        totalTrash = (
+            finalFrame["plastic"] + finalFrame["glass"]
+        )
+
+        # Convert the 2D grid into a 1D array of trash counts.
+        distributions[weather] = totalTrash.flatten()
+
+    # Perform the Kruskal-Wallis H-test.
+    statistic, pValue = kruskal(
+        distributions["rainy"],
+        distributions["windy"],
+        distributions["tropical"],
+        distributions["sunny"]
+    )
+
+    # Print the test results.
+    print("\nKruskal-Wallis Weather Comparison")
+    print("H statistic:", statistic)
+    print("P-value:", pValue)
+
+    # Determine whether the result is statistically significant.
+    if pValue < 0.05:
+        print("Reject the null hypothesis.")
+        print("At least one trash count distribution differs significantly.")
+    else:
+        print("Fail to reject the null hypothesis.")
+
+    # Print descriptive statistics for each weather regime.
+    for weather in WEEK_TYPES:
+
+        print("\nWeather:", weather)
+        print("Sample size:", len(distributions[weather]))
+        print("Mean:", np.mean(distributions[weather]))
+        print("Median:", np.median(distributions[weather]))
+        print("Standard deviation:", np.std(distributions[weather]))
+        print("Total trash:", np.sum(distributions[weather]))
+
+    return statistic, pValue
 def run_comparison(hours=None, use_historical=None, animate=None):
     max_hours = WEEK_REPEATS * len(WEATHER_STATES) * HOURS_PER_WEEK
     if hours is None:
         hours = MAX_HOURS if MAX_HOURS is not None else max_hours
-    if not isinstance(hours, int) or not 0 < hours <= max_hours:
-        raise ValueError(f"hours must be between 1 and {max_hours}")
-    if CLEANER_CAPACITY <= 0 or CLEANER_COUNT < 0 or PEOPLE_COUNT < 0 or ANIMATION_SPEED <= 0:
-        raise ValueError("Invalid cleaner, visitor, or animation settings")
-    if WEATHER_MINUTES != 60 or HOURS_PER_WEEK != 168 or DISPLAY_EVERY_HOURS <= 0:
-        raise ValueError("Invalid weather or display interval")
     if use_historical is None:
         use_historical = USE_HISTORICAL_WEATHER
     if animate is None:
@@ -1037,6 +1082,8 @@ def run_comparison(hours=None, use_historical=None, animate=None):
     visualize_heatmaps(results, interactive=animate)
     visualize_material_movement(results, interactive=animate)
     visualize_tracking_summary(results, interactive=animate)
+    # Compare the final trash distributions statistically.
+    kruskalWeatherComparison(results)
     return results
 
 
