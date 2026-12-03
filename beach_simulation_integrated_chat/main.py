@@ -57,6 +57,9 @@ MAX_HOURS = None        # None = all weeks
 
 OCEAN_DEPTH_LEVELS = 4
 OCEAN_LOCKED_DEPTH = 2  # Depth 2 and deeper cannot rise
+# Illustrative probabilities per update, not calibrated field measurements.
+BURIAL_PROBABILITY = {"dry_sand": 0.05, "wet_sand": 0.10}
+OCEAN_ENTRY_PROBABILITY = 0.15  # multiplied by existing material buoyancy factor
 
 PEOPLE_COUNT = 12
 PEOPLE_MINUTES = 5
@@ -364,8 +367,61 @@ def moveTrash(trashGrid, terrain, weather, rng):
                                     weather["type"] in ("rainy", "tropical")
                                     else 1.0) for r, c in choices]
                         destination = rng.choices(choices, weights=weights, k=1)[0]
+                # Moving dislodges buried litter. Do not rebury it in the
+                # same update; exposed pieces can be buried on later updates.
+                was_buried = piece["movementChanceMult"] < 1.0
+                moved = destination != (row, col)
+                target = terrain[destination[0]][destination[1]]
+                if was_buried and moved:
+                    piece["movementChanceMult"] = 1.0
+                elif not was_buried and target in BURIAL_PROBABILITY:
+                    if rng.random() < BURIAL_PROBABILITY[target]:
+                        piece["movementChanceMult"] = 0.5
                 result[destination[0]][destination[1]].append(piece)
     return result
+
+def transferTrashToOcean(trashGrid, oceanGrid, terrain, rng, eligible=None):
+    """Transfer exposed 2D water litter into valid ocean surface cells.
+
+    Keep the original ocean geometry; temporarily flooded land without a
+    corresponding ocean cell remains in the 2D grid. Preserve object identity.
+    eligible restricts entry to pieces present before ocean transport, so newly
+    stranded pieces cannot immediately return during the same update.
+    """
+    transferred = 0.0
+    surface = oceanGrid[0]
+    for row, line in enumerate(trashGrid):
+        for col, cell in enumerate(line):
+            if terrain[row][col] != "water" or surface[row][col] is None:
+                continue
+            remaining = []
+            for piece in cell:
+                chance = min(1.0, max(0.0, OCEAN_ENTRY_PROBABILITY * piece["buoyancy"]))
+                if ((eligible is None or id(piece) in eligible)
+                        and piece["movementChanceMult"] >= 1.0
+                        and rng.random() < chance):
+                    surface[row][col].append(piece)
+                    transferred += piece["mass"]
+                else:
+                    remaining.append(piece)
+            cell[:] = remaining
+    return transferred
+
+
+def moveOceanBothWays(oceanGrid, trashGrid, terrain, weather, tideLevel,
+                      previousTideLevel, rng):
+    """Run existing ocean transport, then admit eligible 2D litter at depth 0."""
+    before = countTrash(trashGrid) + oceanMovement.countOceanTrash(oceanGrid)
+    eligible = {id(piece) for row in trashGrid for cell in row for piece in cell}
+    oceanGrid, stranded = oceanMovement.moveOceanTrash(
+        oceanGrid, trashGrid, terrain, weather, tideLevel, previousTideLevel,
+        rng, lockedDepth=OCEAN_LOCKED_DEPTH)
+    entered = transferTrashToOcean(trashGrid, oceanGrid, terrain, rng, eligible)
+    after = countTrash(trashGrid) + oceanMovement.countOceanTrash(oceanGrid)
+    if not math.isclose(before, after, rel_tol=1e-9, abs_tol=1e-9):
+        raise RuntimeError("Mass conservation failed during two-way ocean transfer")
+    return oceanGrid, stranded, entered
+
 
 # Calculates total trash weight in kilograms
 def countTrash(trashGrid):
@@ -861,6 +917,7 @@ def main():
         depthLevels=OCEAN_DEPTH_LEVELS)
     previousTideLevel = tideMovement.BASE_LEVEL
     oceanIncoming = 0.0
+    oceanOutgoing = 0.0
     oceanRng = random.Random(SEED + 2)
 
     # ADDED: Generate a separately stored hidden perimeter with the same helper.
@@ -976,9 +1033,10 @@ def main():
         # Ocean transport uses the same hourly weather and capped tide level.
         # Run after 2D transport so newly stranded pieces do not move twice.
         if minute % WEATHER_MINUTES == 0:
-            oceanGrid, stranded = oceanMovement.moveOceanTrash(
+            oceanGrid, stranded, entered = moveOceanBothWays(
                 oceanGrid, trashGrid, terrain, details, tideLevel,
-                previousTideLevel, oceanRng, lockedDepth=OCEAN_LOCKED_DEPTH)
+                previousTideLevel, oceanRng)
+            oceanOutgoing += entered
             previousTideLevel = tideLevel
             oceanIncoming += stranded
         # ADDED TRACKING: Observe what was present immediately before and
@@ -1059,7 +1117,8 @@ def main():
           f"Cumulative inflow: {incomingTotal:.2f} kg | "
           f"Cumulative outflow: {outgoingTotal:.2f} kg")
     print(f"Ocean mass: {oceanMovement.countOceanTrash(oceanGrid):.2f} kg | "
-          f"Ocean-to-beach transfer: {oceanIncoming:.2f} kg")
+          f"Ocean-to-beach transfer: {oceanIncoming:.2f} kg | "
+          f"Beach-to-ocean transfer: {oceanOutgoing:.2f} kg")
     # Plot the final distribution of trash in each ocean depth layer.
     # Each layer is displayed vertically, separated by a dotted black line.
     visualize(frames)
@@ -1202,7 +1261,7 @@ def main():
             "frames": frames, "created": created, "removed": removed,
             "externalTerrain": externalTerrain, "externalTrash": externalTrash,
             "incoming": incomingTotal, "outgoing": outgoingTotal,
-            "oceanGrid": oceanGrid, "oceanIncoming": oceanIncoming,
+            "oceanGrid": oceanGrid, "oceanIncoming": oceanIncoming, "oceanOutgoing": oceanOutgoing,
             # ADDED TRACKING: Expose histories for later analysis; no new
             # graph, file export, print statement, or display is introduced.
             "trashTracking": trashTracking,

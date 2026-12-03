@@ -10,7 +10,58 @@ Requires the supplied trashInfo.py in the same directory.
 """
 
 import random
+import math
 from trashInfo import trashInfo, plastic, glass, free, buried
+
+
+# USER-EDITABLE STARTING TERRAIN PERCENTAGES (must total 100).
+WATER_PERCENT = 32
+WET_SAND_PERCENT = 15
+DRY_SAND_PERCENT = 25
+DIRT_PERCENT = 28
+SHORELINE_CURVATURE = 0.15  # Maximum peak-to-edge bend as fraction of rows.
+
+
+def terrainBandWidths(rows, cols):
+    """Allocate whole tiles to each band, preserving at least one per column."""
+    percentages = (WATER_PERCENT, WET_SAND_PERCENT, DRY_SAND_PERCENT, DIRT_PERCENT)
+    if any(not math.isfinite(p) or p <= 0 for p in percentages) or not math.isclose(sum(percentages), 100, abs_tol=1e-8):
+        raise ValueError("Terrain percentages must be positive and total 100")
+    targets = [rows * cols * p / 100 for p in percentages]
+    counts = [math.floor(t) for t in targets]
+    for i in sorted(range(4), key=lambda i: targets[i]-counts[i], reverse=True)[:rows*cols-sum(counts)]:
+        counts[i] += 1
+    if min(counts) < cols:
+        raise ValueError("Each terrain type must cover at least one row on average; increase its percentage or grid height")
+    # Allocate wet/dry widths evenly across columns, then distribute the
+    # water/dirt remainder using the original parabolic shoreline shape.
+    widths = []
+    for total in counts[1:3]:
+        q, rem = divmod(total, cols)
+        widths.append([q + ((c+1)*rem//cols - c*rem//cols) for c in range(cols)])
+    wet, dry = widths
+    caps = [rows-wet[c]-dry[c]-1 for c in range(cols)]
+    if min(caps) < 1:
+        raise ValueError("Grid too small for these terrain percentages; increase rows")
+    curve = [rows*SHORELINE_CURVATURE*(1-(2*c/(cols-1)-1)**2) for c in range(cols)]
+    lo, hi = -max(curve)-rows, rows+max(curve)
+    for _ in range(60):
+        mid = (lo+hi)/2
+        values = [min(caps[c], max(1, mid+curve[c])) for c in range(cols)]
+        if sum(values) < counts[0]:
+            lo = mid
+        else:
+            hi = mid
+    values = [min(caps[c], max(1, hi+curve[c])) for c in range(cols)]
+    water = [math.floor(v) for v in values]
+    remaining = counts[0]-sum(water)
+    for c in sorted(range(cols), key=lambda c: values[c]-water[c], reverse=True):
+        if remaining > 0 and water[c] < caps[c]:
+            water[c] += 1
+            remaining -= 1
+    if remaining != 0:
+        raise RuntimeError("Could not allocate requested terrain proportions")
+    return water, wet, dry
 
 
 # Six fixed groups for the original beach starting condition.
@@ -132,17 +183,7 @@ def createInitialGrid(rows, cols, condition="shoreline", seed=42,
     if condition not in ("shoreline", "ocean", "inland"):
         raise ValueError("condition must be 'shoreline', 'ocean', or 'inland'")
 
-    wetWidth = max(1, round(rows * 0.15))
-    dryWidth = max(1, round(rows * 0.25))
-    base = max(2, round(rows * 0.22))
-    bend = max(1, round(rows * 0.15))
-
-    shoreline = []
-    for c in range(cols):
-        x = 2 * c / (cols - 1) - 1
-        edge = base + round(bend * (1 - x * x))
-        edge = min(edge, rows - wetWidth - dryWidth - 1)
-        shoreline.append(edge)
+    shoreline, wetWidths, dryWidths = terrainBandWidths(rows, cols)
 
     terrainGrid, trashGrid, beachGrid = [], [], []
     for r in range(rows):
@@ -151,9 +192,9 @@ def createInitialGrid(rows, cols, condition="shoreline", seed=42,
             edge = shoreline[c]
             if r < edge:
                 terrain = "water"
-            elif r < edge + wetWidth:
+            elif r < edge + wetWidths[c]:
                 terrain = "wet_sand"
-            elif r < edge + wetWidth + dryWidth:
+            elif r < edge + wetWidths[c] + dryWidths[c]:
                 terrain = "dry_sand"
             else:
                 terrain = "dirt"
@@ -179,7 +220,7 @@ def createInitialGrid(rows, cols, condition="shoreline", seed=42,
                 elif condition == "shoreline":
                     r = edge
                 else:
-                    r = edge + wetWidth + dryWidth
+                    r = edge + wetWidths[c] + dryWidths[c]
                 for _ in range(quantity):
                     trashGrid[r][c].append(trashInfo(material, state))
         finally:
