@@ -20,9 +20,11 @@ WET_SAND_PERCENT = 15
 DRY_SAND_PERCENT = 25
 DIRT_PERCENT = 28
 SHORELINE_CURVATURE = 0.15  # Maximum peak-to-edge bend as fraction of rows.
+DIAGONAL_SLOPE = 0.30  # Total shoreline rise across the grid, as fraction of rows.
+BEACH_SHAPES = ("concave", "straight", "diagonal")
 
 
-def terrainBandWidths(rows, cols):
+def terrainBandWidths(rows, cols, shape="concave"):
     """Allocate whole tiles to each band, preserving at least one per column."""
     percentages = (WATER_PERCENT, WET_SAND_PERCENT, DRY_SAND_PERCENT, DIRT_PERCENT)
     if any(not math.isfinite(p) or p <= 0 for p in percentages) or not math.isclose(sum(percentages), 100, abs_tol=1e-8):
@@ -43,8 +45,17 @@ def terrainBandWidths(rows, cols):
     caps = [rows-wet[c]-dry[c]-1 for c in range(cols)]
     if min(caps) < 1:
         raise ValueError("Grid too small for these terrain percentages; increase rows")
-    curve = [rows*SHORELINE_CURVATURE*(1-(2*c/(cols-1)-1)**2) for c in range(cols)]
-    lo, hi = -max(curve)-rows, rows+max(curve)
+    # Change only shoreline geometry; keep exact target terrain tile totals.
+    if shape not in BEACH_SHAPES:
+        raise ValueError(f"shape must be one of {BEACH_SHAPES}")
+    x = [2*c/(cols-1)-1 for c in range(cols)]
+    if shape == "concave":
+        curve = [rows*SHORELINE_CURVATURE*(1-v*v) for v in x]
+    elif shape == "straight":
+        curve = [0.0 for v in x]
+    else:
+        curve = [rows*DIAGONAL_SLOPE*v/2 for v in x]
+    lo, hi = -max(curve)-rows, rows-min(curve)
     for _ in range(60):
         mid = (lo+hi)/2
         values = [min(caps[c], max(1, mid+curve[c])) for c in range(cols)]
@@ -164,7 +175,7 @@ def createOceanGrid(terrainGrid, depthLevels=4, seed=42):
 
 
 def createInitialGrid(rows, cols, condition="shoreline", seed=42,
-                      includeOcean=False, depthLevels=4):
+                      includeOcean=False, depthLevels=4, shape="concave"):
     """Create beach setup; optionally also return the 3D ocean grid.
 
     Default, backward-compatible return:
@@ -177,13 +188,14 @@ def createInitialGrid(rows, cols, condition="shoreline", seed=42,
     pieces. condition 'ocean' with includeOcean=True puts its initial trash
     only in oceanGrid, instead of duplicating it in the 2D trash grid.
     The separate ocean starting trash is always the same for a given seed.
+    shape selects concave, straight, or diagonal shoreline geometry.
     """
     if rows < 10 or cols < 9:
         raise ValueError("Use at least 10 rows and 9 columns")
     if condition not in ("shoreline", "ocean", "inland"):
         raise ValueError("condition must be 'shoreline', 'ocean', or 'inland'")
 
-    shoreline, wetWidths, dryWidths = terrainBandWidths(rows, cols)
+    shoreline, wetWidths, dryWidths = terrainBandWidths(rows, cols, shape)
 
     terrainGrid, trashGrid, beachGrid = [], [], []
     for r in range(rows):

@@ -19,7 +19,7 @@ from matplotlib.colors import ListedColormap
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 # ADDED HEATMAP: Interactive controls copied from weather_comparison.py.
-from matplotlib.widgets import Slider, RadioButtons
+from matplotlib.widgets import Slider, RadioButtons, Button
 
 import cleaners
 import combined_weather_markov
@@ -67,6 +67,7 @@ PEOPLE_COUNT = 12
 PEOPLE_MINUTES = 5
 
 ROWS, COLS = 40, 50
+BEACH_SHAPE = "concave"  # Default selection and programmatic run shape.
 
 SAVE_LAST_FRAME = "beach_final.png"
 # ADDED HEATMAP: Separate output names avoid overwriting comparison figures.
@@ -854,9 +855,12 @@ def snapshot(terrain, trashGrid, workers, hour, favored, weather, newLitter):
             "wind_speed": weather.get("wind_speed", 0.0)}
 
 
-def visualize(frames):
+def visualize(frames, beach_shape=None):
     """Animate hourly beach terrain and physical litter locations in matplotlib."""
     fig, ax = plt.subplots(figsize=(11, 6))
+    if beach_shape is not None:
+        fig.suptitle(f"Starting beach shape: {beach_shape.title()}")
+        fig.subplots_adjust(top=0.85)
     cmap = ListedColormap(TERRAIN_COLORS)
     legend = [Patch(color=color, label=tile.replace("_", " ").title())
               for tile, color in zip(TERRAIN_TYPES, TERRAIN_COLORS)]
@@ -999,8 +1003,48 @@ def visualize_heatmaps(frames, interactive=True):
 # -------------------- END ADDED HEATMAP FUNCTIONS --------------------
 
 
-def main():
+def selectBeachShape():
+    """Preview the real initial terrain and select it before running."""
+    shapes = initial_beach_grid.BEACH_SHAPES
+    selected = {"shape": None}
+    fig, ax = plt.subplots(figsize=(10, 6))
+    fig.subplots_adjust(left=0.32, right=0.96, bottom=0.18, top=0.85)
+    fig.suptitle("Choose your starting beach shape", fontsize=17)
+    labels = tuple(shape.title() for shape in shapes)
+    buttons = RadioButtons(fig.add_axes([0.04, 0.46, 0.23, 0.27]), labels,
+                           active=shapes.index(BEACH_SHAPE))
+    run = Button(fig.add_axes([0.04, 0.28, 0.23, 0.10]), "Run Simulation")
+    fig.legend(handles=[Patch(color=color, label=tile.replace("_", " ").title())
+                        for tile, color in zip(TERRAIN_TYPES, TERRAIN_COLORS)],
+               loc="lower center", ncol=4)
+    image = ax.imshow(np.zeros((ROWS, COLS)), cmap=ListedColormap(TERRAIN_COLORS),
+                      vmin=0, vmax=3, interpolation="nearest")
+    ax.set(xlabel="Beach column", ylabel="Beach row")
+
+    def preview(label):
+        shape = label.lower()
+        terrain, _, _ = initial_beach_grid.createInitialGrid(
+            ROWS, COLS, condition="shoreline", seed=SEED, shape=shape)
+        image.set_data([[TERRAIN_TYPES.index(tile) for tile in row] for row in terrain])
+        ax.set_title(f"Starting terrain: {label}")
+        fig.canvas.draw_idle()
+
+    def start(_event):
+        selected["shape"] = buttons.value_selected.lower()
+        plt.close(fig)
+
+    buttons.on_clicked(preview)
+    run.on_clicked(start)
+    preview(buttons.value_selected)
+    plt.show(block=True)
+    return selected["shape"]
+
+
+def main(beach_shape=None):
     """Advance the clock in minute ticks, record and display each real hour."""
+    beach_shape = BEACH_SHAPE if beach_shape is None else beach_shape
+    if beach_shape not in initial_beach_grid.BEACH_SHAPES:
+        raise ValueError(f"Invalid beach shape: {beach_shape}")
     tick_minutes = checkIntervals()
     if (WEEK_REPEATS < 1 or CLEANER_COUNT < 0 or PEOPLE_COUNT < 0
             or DISPLAY_EVERY_HOURS <= 0):
@@ -1023,7 +1067,7 @@ def main():
 
     originalTerrain, trashGrid, _beachZones, oceanGrid = initial_beach_grid.createInitialGrid(
         ROWS, COLS, condition="shoreline", seed=SEED, includeOcean=True,
-        depthLevels=OCEAN_DEPTH_LEVELS)
+        depthLevels=OCEAN_DEPTH_LEVELS, shape=beach_shape)
     previousTideLevel = tideMovement.BASE_LEVEL
     oceanIncoming = 0.0
     oceanOutgoing = 0.0
@@ -1041,6 +1085,7 @@ def main():
     externalTerrain = externalOriginalTerrain
     elevation = tideMovement.create_elevation_grid(originalTerrain)
     tideCap = maxWaterLevel(originalTerrain, elevation)
+    cleaners.cleaners.clear()
     workers = createPeopleAndCleaners(originalTerrain, rng)
     details = makeWeatherDetails(current, severity, rng)
     terrain = originalTerrain
@@ -1215,6 +1260,7 @@ def main():
         abs_tol=1e-9
     ), "Trash conservation failed: check creation, movement, or cleanup"
 
+    print(f"Starting beach shape: {beach_shape}")
     print(f"Hours: {hours} | Markov-selected week sequence: {weeks}")
 
     print(f"Initial trash: {startingTrash:.2f} kg | "
@@ -1231,7 +1277,7 @@ def main():
           f"Beach-to-ocean transfer: {oceanOutgoing:.2f} kg")
     # MODIFIED OCEAN SLIDER: Plot the distribution at any recorded hour.
     # Each layer is displayed vertically, separated by a dotted black line.
-    visualize(frames)
+    visualize(frames, beach_shape)
     numLayers = len(oceanGrid)
     numRows = len(oceanGrid[0])
     numCols = len(oceanGrid[0][0])
@@ -1355,7 +1401,7 @@ def main():
     visualize_heatmaps(frames, interactive=SHOW_ANIMATION)
 
     # MODIFIED: Provide both grids to future analyses without drawing hidden cells.
-    return {"terrain": terrain, "trashGrid": trashGrid, "cleaners": workers,
+    return {"beach_shape": beach_shape, "terrain": terrain, "trashGrid": trashGrid, "cleaners": workers,
             "frames": frames, "created": created, "removed": removed,
             "externalTerrain": externalTerrain, "externalTrash": externalTrash,
             "incoming": incomingTotal, "outgoing": outgoingTotal,
@@ -1368,4 +1414,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+    parser = argparse.ArgumentParser(description="Beach trash simulation")
+    parser.add_argument("--shape", choices=initial_beach_grid.BEACH_SHAPES,
+                        help="Skip the selection window and use this beach shape")
+    args = parser.parse_args()
+    chosen = args.shape if args.shape else selectBeachShape()
+    if chosen is not None:
+        main(chosen)
