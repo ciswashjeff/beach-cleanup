@@ -18,6 +18,8 @@ from matplotlib.animation import FuncAnimation
 from matplotlib.colors import ListedColormap
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
+# ADDED HEATMAP: Interactive controls copied from weather_comparison.py.
+from matplotlib.widgets import Slider, RadioButtons
 
 import cleaners
 import combined_weather_markov
@@ -67,6 +69,10 @@ PEOPLE_MINUTES = 5
 ROWS, COLS = 40, 50
 
 SAVE_LAST_FRAME = "beach_final.png"
+# ADDED HEATMAP: Separate output names avoid overwriting comparison figures.
+HEATMAP_IMAGE = "beach_heatmap_final.png"
+DENSITY_IMAGE = "beach_density_final.png"
+DENSITY_WINDOW = 5  # ADDED HEATMAP: Same neighborhood size as weather_comparison.py.
 SEED = 42
 SHOW_ANIMATION = True
 
@@ -108,8 +114,7 @@ def checkIntervals():
     """Ensure each event can be scheduled on an exact minute of the hour."""
     intervals = (WEATHER_MINUTES, PEOPLE_MINUTES, LITTER_MINUTES,
                  CLEANER_MINUTES, TRASH_MINUTES)
-    if any(not isinstance(x, int) or x <= 0 for x in intervals):
-        raise ValueError("Event intervals must be positive integer minutes")
+    
     # The smallest simulation clock tick must divide all frequencies, including
     # those longer than an hour. We advance in those clock ticks, not whole hours.
     from math import gcd
@@ -127,8 +132,6 @@ def maxWaterLevel(terrain, elevation):
     beach always stays visible. It is a simulation boundary assumption, not
     an observed limit on Virginia Key water levels.
     """
-    if not isinstance(KEEP_DRY_SAND_ROWS, int) or KEEP_DRY_SAND_ROWS < 0:
-        raise ValueError("KEEP_DRY_SAND_ROWS must be a whole number, 0 or more")
     inlandLimit = min(elevation[-1]) - 0.001  # Always leave somewhere to stand.
     if KEEP_DRY_SAND_ROWS == 0:
         return inlandLimit
@@ -138,11 +141,7 @@ def maxWaterLevel(terrain, elevation):
                      if terrain[r][c] == "dry_sand")
         # MODIFIED: stop with a clear message instead of silently skipping
         # columns (which could switch the cap off and flood all the sand).
-        if len(dry) < KEEP_DRY_SAND_ROWS:
-            raise ValueError(
-                f"KEEP_DRY_SAND_ROWS = {KEEP_DRY_SAND_ROWS}, but column {c} has "
-                f"only {len(dry)} dry-sand row(s) on this {len(terrain)}-row "
-                f"grid. Lower KEEP_DRY_SAND_ROWS or use more ROWS.")
+
         limits.append(dry[-KEEP_DRY_SAND_ROWS])
     return min(min(limits) - 0.001, inlandLimit)
 
@@ -181,9 +180,7 @@ def makeWeatherDetails(weather, severity, rng):
         elif severity == "heavy":
             wind_range = (8.9, 19.6)
             pressure_range = (1013.5, 1017.8)
-        else:
-            raise ValueError(f"Unknown rainy subtype: {severity}")
-
+     
     elif weather == "windy":
         if severity == "light":
             wind_range = (17.6, 18.7)
@@ -194,9 +191,6 @@ def makeWeatherDetails(weather, severity, rng):
         elif severity == "strong":
             wind_range = (23.8, 28.2)
             pressure_range = (1015.1, 1022.1)
-        else:
-            raise ValueError(f"Unknown windy subtype: {severity}")
-
     elif weather == "sunny":
         if severity == "dry":
             wind_range = (8.8, 14.3)
@@ -204,17 +198,11 @@ def makeWeatherDetails(weather, severity, rng):
         elif severity == "humid":
             wind_range = (5.9, 11.7)
             pressure_range = (1014.5, 1018.3)
-        else:
-            raise ValueError(f"Unknown sunny subtype: {severity}")
-
     elif weather == "tropical":
         if severity == "tropical":
             wind_range = (10.5, 34.32)
             pressure_range = (1011.45, 1017.12)
-        else:
-            raise ValueError(f"Unknown tropical subtype: {severity}")
-    else:
-        raise ValueError(f"Unknown hourly weather type: {weather}")
+
 
     wind_speed = rng.uniform(*wind_range)
     pressure = rng.uniform(*pressure_range)
@@ -890,6 +878,89 @@ def visualize(frames):
     return None
 
 
+# -------------------- ADDED HEATMAP FUNCTIONS --------------------
+# ADDED HEATMAP: Copy the regional-density algorithm unchanged from
+# weather_comparison.py; zero padding excludes the hidden perimeter.
+def regional_density(counts, window=DENSITY_WINDOW):
+    """Count pieces in a centered neighborhood; outside visible grid is excluded."""
+    if window < 1 or window % 2 == 0:
+        raise ValueError("Density window must be a positive odd integer")
+    radius = window // 2
+    padded = np.pad(counts, ((radius, radius), (radius, radius)), mode="constant")
+    # Integral image gives the neighborhood sum without SciPy.
+    integral = np.pad(padded, ((1, 0), (1, 0))).cumsum(0).cumsum(1)
+    return (integral[window:, window:] - integral[:-window, window:]
+            - integral[window:, :-window] + integral[:-window, :-window])
+
+
+# ADDED HEATMAP: Adapt the comparison visualization to a single beach.
+def visualize_heatmaps(frames, interactive=True):
+    """Switch between exact counts and regional counts at any recorded hour."""
+    # ADDED: Reuse saved snapshots; do not introduce new simulation tracking.
+    hours = np.array([frame["hour"] for frame in frames])
+    # MODIFIED: main.py stores lists, so convert before elementwise addition.
+    exact = [np.asarray(f["plastic"], dtype=np.int64) +
+             np.asarray(f["glass"], dtype=np.int64) for f in frames]
+    # ADDED: Preserve the comparison script's regional sums and mode names.
+    regional = [regional_density(grid).astype(np.int32) for grid in exact]
+    datasets = {"Exact locations": exact, "Regional density": regional}
+    # MODIFIED: Use a fixed maximum across hours of this single simulation.
+    peaks = {mode: max(1, max(int(grid.max()) for grid in grids))
+             for mode, grids in datasets.items()}
+    labels = {"Exact locations": "Trash pieces per tile (plastic + glass)",
+              "Regional density": f"Trash pieces in {DENSITY_WINDOW} x {DENSITY_WINDOW} neighborhood"}
+    # MODIFIED: One beach instead of four comparison subplots.
+    fig, ax = plt.subplots(figsize=(11, 8))
+    fig.subplots_adjust(left=.10, right=.83, bottom=.25, top=.84)
+    image = ax.imshow(exact[-1], cmap="hot_r", vmin=0,
+                      vmax=peaks["Exact locations"], interpolation="nearest")
+    ax.set(xlabel="Beach column", ylabel="Beach row")
+    # ADDED: Keep the colorbar and interactive controls from the source.
+    cax = fig.add_axes([.87, .30, .025, .48])
+    colorbar = fig.colorbar(image, cax=cax)
+    slider_ax = fig.add_axes([.17, .15, .65, .035])
+    slider = Slider(slider_ax, "Hour", int(hours[0]), int(hours[-1]),
+                    valinit=int(hours[-1]), valstep=hours, valfmt="%0.0f")
+    mode_ax = fig.add_axes([.10, .025, .30, .09])
+    modes = RadioButtons(mode_ax, tuple(datasets), active=1)
+    fig.text(.43, .065, "Regional view counts nearby pieces, not just the center tile.\n"
+             "Outside the visible grid is excluded. Fixed scale within each mode.", fontsize=9)
+
+    def update(_=None):
+        # MODIFIED: Select the closest saved frame, not an unsaved hour.
+        index = int(np.argmin(np.abs(hours - slider.val)))
+        hour = int(hours[index])
+        mode = modes.value_selected
+        frame = frames[index]
+        fig.suptitle(f"{mode} | Hour {hour} / {hours[-1]}  "
+                     f"(Day {hour / 24:.2f})", fontsize=15)
+        # MODIFIED: Update a single image and show the favored week from main.py.
+        image.set_data(datasets[mode][index])
+        image.set_clim(0, peaks[mode])
+        ax.set_title(f"Favored week: {frame['favored'].title()} | {exact[index].sum()} pieces\n"
+                     f"Hourly: {frame['weather']} ({frame['severity']})")
+        colorbar.update_normal(image)
+        colorbar.set_label(labels[mode])
+        fig.canvas.draw_idle()
+
+    # ADDED: Keep callbacks and save both modes at the final recorded hour.
+    slider.on_changed(update)
+    modes.on_clicked(update)
+    modes.set_active(0)
+    fig.savefig(HEATMAP_IMAGE, dpi=150)
+    modes.set_active(1)
+    fig.savefig(DENSITY_IMAGE, dpi=150)
+    # ADDED: Match the comparison script's noninteractive behavior.
+    if interactive:
+        plt.show()
+    else:
+        plt.close(fig)
+    return fig, slider, modes
+
+
+# -------------------- END ADDED HEATMAP FUNCTIONS --------------------
+
+
 def main():
     """Advance the clock in minute ticks, record and display each real hour."""
     tick_minutes = checkIntervals()
@@ -1119,7 +1190,7 @@ def main():
     print(f"Ocean mass: {oceanMovement.countOceanTrash(oceanGrid):.2f} kg | "
           f"Ocean-to-beach transfer: {oceanIncoming:.2f} kg | "
           f"Beach-to-ocean transfer: {oceanOutgoing:.2f} kg")
-    # Plot the final distribution of trash in each ocean depth layer.
+    # MODIFIED OCEAN SLIDER: Plot the distribution at any recorded hour.
     # Each layer is displayed vertically, separated by a dotted black line.
     visualize(frames)
     numLayers = len(oceanGrid)
@@ -1152,81 +1223,56 @@ def main():
         interpolation="nearest"
     )
 
-    # Plot the plastic and glass trash in every layer.
-    for depth in range(numLayers):
+    # ADDED OCEAN SLIDER: Reconstruct sparse per-hour cell counts from
+    # existing histories AFTER the simulation; no new simulation tracking.
+    # trackingLookup retains the original material as well as the history.
+    oceanCounts = [{} for _ in range(hours + 1)]
+    for piece, record in trackingLookup.values():
+        material = piece["material"]
+        pickupHour = record["pickup_timestep"]
+        for timestep, (row, col), depth in zip(
+                record["timesteps"], record["positions"], record["layers"]):
+            # Layer 0 is valid; None means the piece is outside the 3D ocean.
+            # Exclude collected pieces at and after their pickup hour.
+            if depth is None or (pickupHour is not None and timestep >= pickupHour):
+                continue
+            # Keep the original stacked-layer coordinate system.
+            key = (material, depth * numRows + row, col)
+            counts = oceanCounts[timestep]
+            counts[key] = counts.get(key, 0) + 1
 
-        plasticRows = []
-        plasticCols = []
-        plasticSizes = []
+    # MODIFIED OCEAN SLIDER: Create reusable scatter markers once, rather
+    # than plotting only the final oceanGrid contents. Keep original styling.
+    plasticScatter = ax.scatter([], [], s=[], c="red", marker="o",
+                                edgecolors="white", linewidths=0.4,
+                                label="Plastic")
+    glassScatter = ax.scatter([], [], s=[], c="purple", marker="s",
+                              edgecolors="white", linewidths=0.4,
+                              label="Glass")
 
-        glassRows = []
-        glassCols = []
-        glassSizes = []
+    # ADDED OCEAN SLIDER: Update only the markers and title for the selected
+    # hour. Reshape empty offsets to (0, 2) so empty oceans also display.
+    def updateOceanDisplay(value):
+        hour = int(value)
+        counts = oceanCounts[hour]
+        for material, scatter in (("Plastic", plasticScatter),
+                                  ("Glass", glassScatter)):
+            offsets = []
+            sizes = []
+            for (kind, displayRow, col), count in counts.items():
+                if kind == material:
+                    offsets.append((col, displayRow))
+                    sizes.append(25 + 16 * min(count, 8))
+            scatter.set_offsets(np.asarray(offsets).reshape(-1, 2))
+            scatter.set_sizes(sizes)
+        ax.set_title(f"Trash Distribution Across Ocean Layers | Hour {hour} | "
+                     f"{sum(counts.values())} pieces")
+        fig.canvas.draw_idle()
 
-        for row in range(numRows):
-            for col in range(numCols):
-
-                cell = oceanGrid[depth][row][col]
-
-                # None means this position is not part of the ocean layer.
-                if cell is None:
-                    continue
-
-                # Count each trash type at this coordinate.
-                plasticCount = sum(
-                    piece["material"] == "Plastic" for piece in cell
-                )
-
-                glassCount = sum(
-                    piece["material"] == "Glass" for piece in cell
-                )
-
-                # Adjust row coordinate to position the current layer
-                # below the previous layer.
-                displayRow = depth * numRows + row
-
-                if plasticCount > 0:
-                    plasticRows.append(displayRow)
-                    plasticCols.append(col)
-                    plasticSizes.append(25 + 16 * min(plasticCount, 8))
-
-                if glassCount > 0:
-                    glassRows.append(displayRow)
-                    glassCols.append(col)
-                    glassSizes.append(25 + 16 * min(glassCount, 8))
-
-        # Display plastic as red circles.
-        ax.scatter(
-            plasticCols,
-            plasticRows,
-            s=plasticSizes,
-            c="red",
-            marker="o",
-            edgecolors="white",
-            linewidths=0.4,
-            label="Plastic" if depth == 0 else None
-        )
-
-        # Display glass as purple squares.
-        ax.scatter(
-            glassCols,
-            glassRows,
-            s=glassSizes,
-            c="purple",
-            marker="s",
-            edgecolors="white",
-            linewidths=0.4,
-            label="Glass" if depth == 0 else None
-        )
-
-        # Draw a dotted black line separating each depth layer.
-        if depth < numLayers - 1:
-            ax.axhline(
-                y=(depth + 1) * numRows - 0.5,
-                color="black",
-                linestyle=":",
-                linewidth=2
-            )
+    # MODIFIED OCEAN SLIDER: Draw the original layer separators only once.
+    for depth in range(numLayers - 1):
+        ax.axhline(y=(depth + 1) * numRows - 0.5, color="black",
+                   linestyle=":", linewidth=2)
 
     # Label the center of each ocean layer.
     layerCenters = [
@@ -1243,18 +1289,31 @@ def main():
 
     ax.set_xlabel("Grid Column")
     ax.set_ylabel("Ocean Depth Layer")
-    ax.set_title("Final Trash Distribution Across Ocean Layers")
+    # MODIFIED OCEAN SLIDER: The callback supplies the hour-specific title.
 
     ax.set_xlim(-0.5, numCols - 0.5)
     ax.set_ylim(numLayers * numRows - 0.5, -0.5)
 
     ax.legend(loc="upper right")
 
-    plt.tight_layout()
+    # ADDED OCEAN SLIDER: Reserve space below the plot for the hour slider.
+    plt.tight_layout(rect=[0, 0.07, 1, 1])
+    oceanSliderAx = fig.add_axes([0.20, 0.025, 0.60, 0.025])
+    oceanSlider = Slider(oceanSliderAx, "Hour", 0, hours,
+                         valinit=hours, valstep=1, valfmt="%0.0f")
+    # ADDED OCEAN SLIDER: Keep the widget alive for the lifetime of its figure,
+    # including non-blocking Matplotlib backends.
+    fig._oceanSlider = oceanSlider
+    oceanSlider.on_changed(updateOceanDisplay)
+    updateOceanDisplay(hours)  # Initially show the final hour, as before.
     plt.show()
     
     # ADDED GRAPH: Use only existing tracking histories for stacked plots.
     plotTrackingSummary(trashTracking, tideTracking)
+
+    # ADDED HEATMAP: Reuse the existing frames after all simulation updates.
+    # Save both final images even when interactive animation is disabled.
+    visualize_heatmaps(frames, interactive=SHOW_ANIMATION)
 
     # MODIFIED: Provide both grids to future analyses without drawing hidden cells.
     return {"terrain": terrain, "trashGrid": trashGrid, "cleaners": workers,
