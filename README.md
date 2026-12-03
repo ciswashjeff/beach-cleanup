@@ -47,7 +47,7 @@ Cleaners, in this case, are defined as simulations of people who clean the beach
 People are defined similarly to cleaners - mobile units acting as simulations of people, moving across walkable tiles and avoiding looping back on their previous positions unless needed. People, compared to cleaners, are always present and act as a way for trash to enter the grid via littering.
 
 ### Validation
-(WIP)
+This data is validated using various research articles pertaining to beaches, litter sizes, litter habits, and other data sources relating to our research. Links to the articles can be found in the functions' comments.
 
 ### Recommendations
 - Download Python from the Windows Store, or from [here](https://www.python.org/). Version 3.12 or above is recommended.
