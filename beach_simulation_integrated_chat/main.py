@@ -77,6 +77,9 @@ SEED = 42
 SHOW_ANIMATION = True
 
 TRASH_MINUTES = 60
+# ADDED WIND: strength of downwind destination preference (0 disables it).
+WIND_DIRECTION_BIAS = 4.0
+WIND_REFERENCE_SPEED = 20.0  # km/h
 
 USE_HISTORICAL_WEATHER = True  # Downloads Open-Meteo records at runtime
 
@@ -331,6 +334,10 @@ def moveTrash(trashGrid, terrain, weather, rng):
                        "tropical": 1.8}[weather["severity"]]
     tile_factor = {"dirt": 0.45, "dry_sand": 0.85,
                    "wet_sand": 0.55, "water": 1.8}
+    # ADDED WIND: use the same meteorological vector as ocean transport.
+    windRow, windCol = oceanMovement.windVector(weather.get("wind_direction"))
+    windBias = WIND_DIRECTION_BIAS * min(1.0, max(0.0,
+        weather.get("wind_speed", 0.0)) / WIND_REFERENCE_SPEED)
     for row in range(rows):
         for col in range(cols):
             for piece in trashGrid[row][col]:
@@ -354,6 +361,11 @@ def moveTrash(trashGrid, terrain, weather, rng):
                         weights = [(2.2 if terrain[r][c] == "water" and
                                     weather["type"] in ("rainy", "tropical")
                                     else 1.0) for r, c in choices]
+                        # ADDED WIND: multiply existing terrain weights by a
+                        # directional preference. Opposite moves remain possible.
+                        weights = [weight * math.exp(windBias * (
+                            (r - row) * windRow + (c - col) * windCol))
+                            for (r, c), weight in zip(choices, weights)]
                         destination = rng.choices(choices, weights=weights, k=1)[0]
                 # Moving dislodges buried litter. Do not rebury it in the
                 # same update; exposed pieces can be buried on later updates.
@@ -819,7 +831,9 @@ def snapshot(terrain, trashGrid, workers, hour, favored, weather, newLitter):
             "cleaners": [(w["row"], w["col"]) for w in workers],
             "hour": hour, "favored": favored,
             "weather": weather["type"], "severity": weather["severity"],
-            "newLitter": newLitter}
+            "newLitter": newLitter,
+            "wind_direction": weather.get("wind_direction", "CALM"),
+            "wind_speed": weather.get("wind_speed", 0.0)}
 
 
 def visualize(frames):
@@ -860,6 +874,12 @@ def visualize(frames):
         ax.set_title(f'Hour {frame["hour"]} | favored: {frame["favored"]} | '
                      f'{frame["weather"]} ({frame["severity"]}) | '
                      f'new litter: {frame["newLitter"]}')
+        # ADDED WIND: display the current wind direction and speed.
+        windDir = frame.get("wind_direction", "CALM")
+        speed = frame.get("wind_speed", 0.0)
+        ax.text(0.98, 0.98, f"Wind FROM {windDir} | {speed:.1f} km/h",
+                transform=ax.transAxes, ha="right", va="top", fontsize=10,
+                bbox=dict(facecolor="white", edgecolor="gray", alpha=0.9), zorder=10)
         ax.set_xlabel("Beach column")
         ax.set_ylabel("Beach row")
         ax.set_xlim(-0.5, COLS - 0.5)
@@ -1152,6 +1172,7 @@ def main():
                 "tide_state": tideState,
                 "weather": details["type"],
                 "wind_speed": details["wind_speed"],
+                "wind_direction": details["wind_direction"],
                 "pressure": details["pressure"],
                 "tide_level": tideLevel,
             })
