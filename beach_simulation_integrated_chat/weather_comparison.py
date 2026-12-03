@@ -575,6 +575,53 @@ def comparison_snapshot(terrain, trashGrid, workers, hour, favored, details,
     return frame
 
 
+def findTrashPositions(visibleTrash, externalTrash, oceanGrid):
+    """Return {object id: (object, (row, col), depth or None)} for all trash."""
+    locations = {}
+    for row, line in enumerate(visibleTrash):
+        for col, cell in enumerate(line):
+            for piece in cell:
+                locations[id(piece)] = (piece, (row, col), None)
+
+    # ADDED TRACKING: The hidden ring is padded around the displayed beach.
+    for row, line in enumerate(externalTrash):
+        for col, cell in enumerate(line):
+            for piece in cell:
+                locations[id(piece)] = (
+                    piece, (row - EXTERNAL_BORDER, col - EXTERNAL_BORDER), None)
+
+    # ADDED TRACKING: The ocean's storage order is [depth][row][col].
+    # A None ocean cell is not water and contains no pieces to register.
+    for depth, oceanLayer in enumerate(oceanGrid):
+        for row, line in enumerate(oceanLayer):
+            for col, cell in enumerate(line):
+                if cell is not None:
+                    for piece in cell:
+                        locations[id(piece)] = (piece, (row, col), depth)
+    return locations
+
+
+def tracking_summary(visibleTrash, externalTrash, oceanGrid, previous=None):
+    """Hourly endpoint counts and mean 3D Manhattan displacement.
+
+    Previous positions retain object references, preventing ID reuse. Removed
+    pieces are excluded; new pieces have a zero baseline until registered.
+    """
+    current = findTrashPositions(visibleTrash, externalTrash, oceanGrid)
+    visible = ocean = 0
+    total = 0
+    for identity, (piece, (r, c), depth) in current.items():
+        if depth is not None:
+            ocean += 1
+        elif 0 <= r < ROWS and 0 <= c < COLS:
+            visible += 1
+        if previous is not None and identity in previous:
+            _, (old_r, old_c), old_depth = previous[identity]
+            total += abs(r-old_r) + abs(c-old_c) + abs((depth or 0)-(old_depth or 0))
+    return current, {"visible_count": visible, "ocean_count": ocean,
+                     "mean_displacement": total / len(current) if current else float("nan")}
+
+
 def simulate(weekWeather, hours):
     """Run one independent beach with exactly the original event schedule."""
     tick_minutes = checkIntervals()
@@ -618,6 +665,10 @@ def simulate(weekWeather, hours):
     # Track transport-only net changes in visible tile occupancy by material.
     movement = {material: 0 for material in ("plastic", "glass")}
     frames[0]["material_movement"] = movement.copy()
+    previous_positions, summary = tracking_summary(trashGrid, externalTrash, oceanGrid)
+    frames[0].update(summary)
+    frames[0]["tide_level"] = None  # No applied hourly tide at initialization.
+    frames[0]["wind_speed"] = None
 
     def material_counts():
         frame = snapshot(terrain, trashGrid, workers, 0, weekWeather, details, created)
@@ -697,6 +748,10 @@ def simulate(weekWeather, hours):
                 People_trash.moveRandomly(person, terrain)
         if minute % LITTER_MINUTES == 0:
             created += depositPeopleLitter(terrain, trashGrid, rng)
+            # Register new litter before transport, so its first displacement
+            # is measured from its deposition location, not its first endpoint.
+            for identity, location in findTrashPositions(trashGrid, externalTrash, oceanGrid).items():
+                previous_positions.setdefault(identity, location)
         if minute % TRASH_MINUTES == 0:
             # MODIFIED: Move both grids together using the ORIGINAL moveTrash().
             # One movement update can carry objects onto or off the visible beach.
@@ -729,6 +784,11 @@ def simulate(weekWeather, hours):
             frames.append(comparison_snapshot(terrain, trashGrid, workers,
                 hour, favored, details, created, oceanGrid, externalTrash))
             frames[-1]["material_movement"] = movement.copy()
+            previous_positions, summary = tracking_summary(
+                trashGrid, externalTrash, oceanGrid, previous_positions)
+            frames[-1].update(summary)
+            frames[-1]["tide_level"] = tideLevel
+            frames[-1]["wind_speed"] = details["wind_speed"]
     removed = sum(w["totalCollected"] for w in workers)
     remaining = countTrash(trashGrid) + countTrash(externalTrash) + oceanMovement.countOceanTrash(oceanGrid)
     if not math.isclose(remaining + removed, startingTrash + created, rel_tol=1e-9, abs_tol=1e-9):
@@ -887,6 +947,72 @@ def visualize_material_movement(results, interactive=True):
     return fig
 
 
+def visualize_tracking_summary(results, interactive=True):
+    """Six main.py tracking panels, with one weekly scenario visible at a time."""
+    from matplotlib.collections import PolyCollection
+    colors = {"sunny": "#e8b74a", "windy": "#4d92bd",
+              "rainy": "#62976b", "tropical": "#b76a9d"}
+    fig, axs = plt.subplots(6, 1, figsize=(13, 11), sharex=True,
+                            gridspec_kw={"height_ratios": [1, 1, 1, .55, 1, 1]})
+    fig.subplots_adjust(left=.10, right=.79, top=.91, bottom=.07, hspace=.65)
+    selector_ax = fig.add_axes([.82, .72, .16, .17])
+    selector_ax.set_title("Weekly weather", fontsize=10)
+    selector = RadioButtons(selector_ax, [w.title() for w in WEEK_TYPES])
+    specs = [(0, "visible_count", "Total Trash on Visible Beach", "Pieces"),
+             (1, "ocean_count", "Total Trash in Ocean", "Pieces"),
+             (2, "mean_displacement", "Mean Trash Displacement per Hour", "Grid units"),
+             (4, "tide_level", "Applied Water Level", "Feet"),
+             (5, "wind_speed", "Hourly Wind Speed", "km/h")]
+    lines = {}
+    for i, key, title, ylabel in specs:
+        ax = axs[i]
+        lines[key], = ax.plot([], [], linewidth=1.2)
+        ax.set(title=title, ylabel=ylabel)
+        ax.grid(alpha=.25)
+        # Common y scales across scenarios make toggling a fair comparison.
+        values = [f[key] for frames in results.values() for f in frames
+                  if f[key] is not None and math.isfinite(f[key])]
+        if values:
+            lo, hi = min(values), max(values)
+            pad = max((hi-lo)*.05, abs(hi)*.01, .01)
+            ax.set_ylim(min(0, lo-pad) if lo < 0 else max(0, lo-pad), hi+pad)
+    weather_ax = axs[3]
+    weather_ax.set(title="Hourly Weather Type", ylabel="Weather", ylim=(0,1), yticks=[])
+    strip = PolyCollection([], edgecolors="none")
+    weather_ax.add_collection(strip)
+    fig.legend(handles=[Patch(color=c, label=w.title()) for w,c in colors.items()],
+               loc="center left", bbox_to_anchor=(.81,.56), frameon=False,
+               title="Hourly weather")
+    axs[-1].set_xlabel("Simulation timestep (hours)")
+    fig.text(.82,.36,"Select a week type\nto update all six panels.\n\nShared scales across\nweather scenarios.", fontsize=9, va="top")
+    fig.text(.1,.018,"Displacement: hourly endpoint Manhattan distance, including depth changes; collected pieces excluded.", fontsize=8)
+
+    def update(label):
+        week = label.lower()
+        frames = results[week]
+        hours = [f["hour"] for f in frames]
+        for _, key, _, _ in specs:
+            lines[key].set_data(hours, [float("nan") if f[key] is None else f[key] for f in frames])
+        # Hour h describes the weather applied during (h-1, h].
+        strip.set_verts([[(h-1,0),(h,0),(h,1),(h-1,1)] for h in hours[1:]])
+        strip.set_facecolors([colors[f["weather"]] for f in frames[1:]])
+        axs[-1].set_xlim(0, max(1, hours[-1]))
+        fig.suptitle(f"Beach and Ocean Simulation Over Time | {week.title()} weeks", fontsize=15)
+        fig.canvas.draw_idle()
+
+    selector.on_clicked(update)
+    # Save all four scenarios for offline use, but open only a single window.
+    for index, week in enumerate(WEEK_TYPES):
+        selector.set_active(index)
+        fig.savefig(f"weather_comparison_tracking_{week}.png", dpi=150)
+    selector.set_active(0)
+    if interactive:
+        plt.show()
+    else:
+        plt.close(fig)
+    return fig, selector
+
+
 def run_comparison(hours=None, use_historical=None, animate=None):
     max_hours = WEEK_REPEATS * len(WEATHER_STATES) * HOURS_PER_WEEK
     if hours is None:
@@ -910,6 +1036,7 @@ def run_comparison(hours=None, use_historical=None, animate=None):
     visualize_comparison(results, animate)
     visualize_heatmaps(results, interactive=animate)
     visualize_material_movement(results, interactive=animate)
+    visualize_tracking_summary(results, interactive=animate)
     return results
 
 
@@ -917,7 +1044,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hours", type=int, help="Shorter test duration")
     parser.add_argument("--offline", action="store_true", help="Use illustrative weather probabilities, not historical training")
-    parser.add_argument("--no-animation", action="store_true", help="Save final comparison, heat-map and movement images without interactive windows")
+    parser.add_argument("--no-animation", action="store_true", help="Save final comparison, heat-map, movement and tracking images without interactive windows")
     args = parser.parse_args()
     run_comparison(args.hours, False if args.offline else None,
                    False if args.no_animation else None)
