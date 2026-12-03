@@ -691,6 +691,8 @@ def plotTrackingSummary(trashTracking, tideTracking):
     # Keep totals and sample counts to compute hourly mean displacement.
     visibleCounts = [0] * (lastHour + 1)
     oceanCounts = [0] * (lastHour + 1)
+    # ADDED NET INFLOW: Derive external counts from existing histories only.
+    externalCounts = [0] * (lastHour + 1)
     distanceTotals = [0.0] * (lastHour + 1)
     distanceSamples = [0] * (lastHour + 1)
 
@@ -716,11 +718,22 @@ def plotTrackingSummary(trashTracking, tideTracking):
             elif 0 <= row < ROWS and 0 <= col < COLS:
                 # The external perimeter uses coordinates outside this range.
                 visibleCounts[hour] += 1
+            else:
+                # ADDED NET INFLOW: Non-ocean pieces outside the visible grid.
+                externalCounts[hour] += 1
 
             # These values already represent grid-coordinate displacement;
             # take the mean across pieces present in any of the three grids.
             distanceTotals[hour] += distance
             distanceSamples[hour] += 1
+
+    # ADDED NET INFLOW: The external grid has no litter creation or cleanup.
+    # Its hourly loss is therefore net transfer into the visible system.
+    # Hour zero is the initial condition, not a completed movement interval.
+    netExternalInflow = [0] + [
+        externalCounts[hour - 1] - externalCounts[hour]
+        for hour in hours[1:]
+    ]
 
     # Do not invent a mean for an hour when no pieces were present.
     meanDisplacement = [
@@ -745,9 +758,8 @@ def plotTrackingSummary(trashTracking, tideTracking):
         "tropical": "#b76a9d"   # purple
     }
 
-    # Six panels share identical horizontal units (simulation hours).
-    # The omitted new-trash panel would otherwise be third.
-    fig, axs = plt.subplots(6, 1, figsize=(15, 16), sharex=True,
+    # MODIFIED NET INFLOW: Seven panels; preserve the six existing panels.
+    fig, axs = plt.subplots(7, 1, figsize=(15, 18), sharex=True,
                             constrained_layout=True)
     fig.suptitle("Beach and Ocean Simulation Over Time")
 
@@ -806,7 +818,13 @@ def plotTrackingSummary(trashTracking, tideTracking):
     axs[5].plot(tideHours, windSpeeds)
     axs[5].set_title("Hourly Wind Speed")
     axs[5].set_ylabel("km/h")
-    axs[5].set_xlabel("Simulation timestep (hours)")
+    # ADDED NET INFLOW: Positive values enter; negative values leave.
+    axs[6].vlines(hours, 0, netExternalInflow, color="tab:blue")
+    axs[6].axhline(0, color="black", linewidth=0.8)
+    axs[6].set_title("Net Trash Inflow from External Grid")
+    axs[6].set_ylabel("Pieces/hour")
+    # MODIFIED NET INFLOW: Shared x-axis label belongs on the new bottom panel.
+    axs[6].set_xlabel("Simulation timestep (hours)")
 
     # Match all horizontal axes; show subtle guides except in weather strips.
     for index, ax in enumerate(axs):
