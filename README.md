@@ -43,6 +43,9 @@ The rain and wind severity amounts are computed based on the historical hourly m
 ### Cleaners
 Cleaners, in this case, are defined as simulations of people who clean the beach once per month. They work for 15 minutes when they do work, using a starting location and moving accordingly if the cells of the grid are walkable, and will not clean in rain.
 
+### People
+People are defined similarly to cleaners - mobile units acting as simulations of people, moving across walkable tiles and avoiding looping back on their previous positions unless needed. People, compared to cleaners, are always present and act as a way for trash to enter the grid via littering.
+
 ### Validation
 (WIP)
 
